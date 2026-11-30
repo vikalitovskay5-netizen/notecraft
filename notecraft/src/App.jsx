@@ -35,9 +35,20 @@ const notes = [
 ];
 
 const handwritingStyles = [
+  { name: "Marck Script", label: "Як у зразку", family: "'Marck Script', cursive" },
+  { name: "Pattaya", label: "Письмовий", family: "'Pattaya', cursive" },
+  { name: "Bad Script", label: "Рукописний", family: "'Bad Script', cursive" },
   { name: "Caveat", label: "М'який", family: "'Caveat', cursive" },
-  { name: "Patrick Hand", label: "Простий", family: "'Patrick Hand', cursive" },
-  { name: "Kalam", label: "Акуратний", family: "'Kalam', cursive" }
+  { name: "Neucha", label: "Шкільний", family: "'Neucha', cursive" },
+  { name: "Pangolin", label: "Округлий", family: "'Pangolin', cursive" },
+  { name: "Underdog", label: "Вільний", family: "'Underdog', cursive" },
+  { name: "Lobster", label: "Виразний", family: "'Lobster', cursive" }
+];
+
+const backgroundPresets = [
+  { src: "", label: "Без фото" },
+  { src: "/backgrounds/grid-notebook-warm.jpg", label: "Теплий лист" },
+  { src: "/backgrounds/grid-notebook-white.jpg", label: "Світлий лист" },
 ];
 
 const fontCharacters = Array.from(
@@ -197,7 +208,7 @@ function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
   );
 }
 
-function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage) {
+function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage, headingLines) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) return [[content]];
@@ -205,7 +216,7 @@ function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, lines
   context.font = `${fontSize}px ${fontFamily}`;
   const pages = [];
   let lines = [];
-  let capacity = linesPerPage - 2;
+  let capacity = Math.max(3, linesPerPage - headingLines);
 
   const pushLine = (line) => {
     lines.push(line);
@@ -216,37 +227,37 @@ function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, lines
     }
   };
 
-  for (const paragraph of content.split("\n")) {
-    if (!paragraph.trim()) {
-      pushLine("");
-      continue;
+  const flowingText = content.replace(/\s*\n+\s*/g, " ").trim();
+  let line = "";
+  for (const word of flowingText.split(/\s+/).filter(Boolean)) {
+    // Split exceptionally long words so they cannot overflow the paper.
+    let remaining = word;
+    while (remaining && context.measureText(remaining).width > maxWidth) {
+      let splitAt = 1;
+      while (splitAt < remaining.length && context.measureText(remaining.slice(0, splitAt + 1)).width <= maxWidth) splitAt += 1;
+      const chunk = remaining.slice(0, splitAt);
+      if (line) { pushLine(line); line = ""; }
+      pushLine(chunk);
+      remaining = remaining.slice(splitAt);
     }
-
-    let line = "";
-    for (const word of paragraph.split(/\s+/)) {
-      // Split exceptionally long words so they cannot overflow the paper.
-      let remaining = word;
-      while (remaining && context.measureText(remaining).width > maxWidth) {
-        let splitAt = 1;
-        while (splitAt < remaining.length && context.measureText(remaining.slice(0, splitAt + 1)).width <= maxWidth) splitAt += 1;
-        const chunk = remaining.slice(0, splitAt);
-        if (line) { pushLine(line); line = ""; }
-        pushLine(chunk);
-        remaining = remaining.slice(splitAt);
-      }
-      const next = line ? `${line} ${remaining}` : remaining;
-      if (line && context.measureText(next).width > maxWidth) {
-        pushLine(line);
-        line = remaining;
-      } else {
-        line = next;
-      }
+    const next = line ? `${line} ${remaining}` : remaining;
+    if (line && context.measureText(next).width > maxWidth) {
+      pushLine(line);
+      line = remaining;
+    } else {
+      line = next;
     }
-    if (line) pushLine(line);
   }
+  if (line) pushLine(line);
 
   if (lines.length || pages.length === 0) pages.push(lines);
   return pages;
+}
+
+function lineHeightForPage(lineCount, headingCount, availableHeight, preferredHeight, hasText) {
+  if (!hasText) return preferredHeight;
+  const rows = Math.max(1, lineCount + headingCount);
+  return Math.max(preferredHeight, availableHeight / rows);
 }
 
 function App() {
@@ -266,27 +277,41 @@ function App() {
   const [aiModel, setAiModel] = useState("qwen2.5:1.5b");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
-  const [text, setText] = useState(savedDraft.text || "");
+  const [text, setText] = useState((savedDraft.text || "").replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
   const [title, setTitle] = useState(savedDraft.title || "Мій новий конспект");
-  const [font, setFont] = useState(savedDraft.font && savedDraft.font !== "custom" ? savedDraft.font : "Caveat");
-  const [ink, setInk] = useState(savedDraft.ink || "#344d68");
-  const [paperPattern, setPaperPattern] = useState(savedDraft.paperPattern || "lined");
+  const [font, setFont] = useState(handwritingStyles.some((style) => style.name === savedDraft.font) && !["Caveat", "Lobster"].includes(savedDraft.font) ? savedDraft.font : "Marck Script");
+  const [ink, setInk] = useState(!savedDraft.ink || savedDraft.ink === "#344d68" ? "#1932aa" : savedDraft.ink);
+  const [paperPattern, setPaperPattern] = useState(savedDraft.paperPattern === "grid" ? "lined" : savedDraft.paperPattern || "lined");
   const [paperSize, setPaperSize] = useState(savedDraft.paperSize || "A4");
   const [orientation, setOrientation] = useState(savedDraft.orientation || "portrait");
-  const [fontSize, setFontSize] = useState(savedDraft.fontSize || 23);
-  const [lineHeight, setLineHeight] = useState(savedDraft.lineHeight || 30);
+  const [fontSize, setFontSize] = useState([18, 23, 27].includes(savedDraft.fontSize) ? 20 : savedDraft.fontSize || 20);
+  const [lineHeight, setLineHeight] = useState([21, 30, 34].includes(savedDraft.lineHeight) ? 22 : savedDraft.lineHeight || 22);
   const [sideMargin, setSideMargin] = useState(savedDraft.sideMargin || 14);
   const [topMargin, setTopMargin] = useState(savedDraft.topMargin || 17);
-  const [background, setBackground] = useState("");
+  const [background, setBackground] = useState(savedDraft.background || "");
   const [customFont, setCustomFont] = useState("");
+  const [fontMetricsRevision, setFontMetricsRevision] = useState(0);
   const [previewPage, setPreviewPage] = useState(0);
 
   useEffect(() => {
     localStorage.setItem("notecraft-draft", JSON.stringify({
       text, title, font, ink, paperPattern, paperSize, orientation,
       fontSize, lineHeight, sideMargin, topMargin, theme,
+      background: background.startsWith("/backgrounds/") ? background : "",
     }));
-  }, [text, title, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, sideMargin, topMargin, theme]);
+  }, [text, title, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, sideMargin, topMargin, theme, background]);
+
+  useEffect(() => {
+    if (localStorage.getItem("notecraft-layout-version") === "3") return;
+    setFont("Marck Script");
+    setInk("#1932aa");
+    setPaperPattern("lined");
+    setFontSize(20);
+    setLineHeight(22);
+    setText((current) => current.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
+    setPreviewPage(0);
+    localStorage.setItem("notecraft-layout-version", "3");
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("notecraft-font-glyphs", JSON.stringify(glyphs));
@@ -310,8 +335,8 @@ function App() {
           model: aiModel,
           stream: false,
           messages: [
-            { role: "system", content: "Ти помічник для навчання. Пиши українською короткий структурований конспект: заголовок, ключові тези, визначення та один приклад. Не вигадуй факти; якщо тема неоднозначна, зазнач це." },
-            { role: "user", content: `Підготуй зрозумілий навчальний конспект на тему: ${aiTopic.trim()}` },
+            { role: "system", content: `Ти помічник для навчання. Пиши українською повний конспект приблизно на ${targetNoteWords} слів, щоб він займав кілька щільно заповнених сторінок. Розбий матеріал на 3–5 коротких підзаголовків і тези по суті. Пиши без порожніх рядків; не повторюй назву теми. Включи визначення, причини або принципи, наслідки та приклади. Не вигадуй фактів; якщо тема неоднозначна, зазнач це.` },
+            { role: "user", content: `Підготуй повний навчальний конспект на тему: ${aiTopic.trim()}` },
           ],
         }),
       });
@@ -320,11 +345,40 @@ function App() {
       const generated = result.message?.content?.trim();
       if (!generated) throw new Error("Модель повернула порожню відповідь.");
       setTitle(`Конспект: ${aiTopic.trim()}`);
-      setText(generated);
+      setText(generated.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
       setPage("editor");
       setShowAiDialog(false);
     } catch {
       setAiError(`Не вдалося під'єднати Ollama. Встанови її та запусти модель командою: ollama run ${aiModel}`);
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  async function fillCurrentPage() {
+    if (!text.trim() || aiLoading) return;
+    setAiLoading(true);
+    setAiError("");
+    try {
+      const response = await fetch("/ollama-api/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: aiModel,
+          stream: false,
+          messages: [
+            { role: "system", content: `Ти редагуєш навчальний конспект українською. Збережи всі наявні ключові факти, не стискай текст. Якщо в ньому менше ${pageWordCapacity} слів — доповни поясненнями до приблизно ${pageWordCapacity} слів, щоб заповнити сторінку. Переформулюй матеріал у зрозумілі тези, без порожніх рядків і повтору заголовка. Якщо текст довший, прибирай лише повтори. Не вигадуй фактів.` },
+            { role: "user", content: `Тема: ${title}\nПоточний конспект:\n${text}` },
+          ],
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Модель не відповіла.");
+      const generated = result.message?.content?.trim();
+      if (!generated) throw new Error("Модель повернула порожню відповідь.");
+      setText(generated.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
+    } catch {
+      setAiError(`Не вдалося під'єднати Ollama. Перевір Ollama та модель ${aiModel}.`);
     } finally {
       setAiLoading(false);
     }
@@ -338,6 +392,14 @@ function App() {
     ? `'${customFont}', cursive`
     : selectedStyle.family;
 
+  useEffect(() => {
+    let active = true;
+    document.fonts.load(`${fontSize}px ${selectedFamily}`).then(() => {
+      if (active) setFontMetricsRevision((revision) => revision + 1);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [selectedFamily, fontSize]);
+
   const wordCount = text.trim()
     ? text.trim().split(/\s+/).length
     : 0;
@@ -345,14 +407,43 @@ function App() {
   const paperMm = paperSize === "A5" ? [148, 210] : paperSize === "Letter" ? [216, 279] : [210, 297];
   const sheetWidth = orientation === "landscape" ? paperMm[1] : paperMm[0];
   const sheetHeight = orientation === "landscape" ? paperMm[0] : paperMm[1];
-  const writingWidth = Math.max(140, (sheetWidth - sideMargin * 2 - 12) * 2.1);
-  const linesPerPage = Math.max(6, Math.floor(((sheetHeight - topMargin * 2 - 12) * 2.1 - 45) / lineHeight));
+  const previewScale = Math.min(440, sheetWidth * 2.1) / sheetWidth;
+  const printScale = (96 / 25.4) / previewScale;
+  const writingWidth = Math.max(140, (sheetWidth - sideMargin * 2 - 12) * previewScale);
+  const linesPerPage = Math.max(6, Math.floor(((sheetHeight - topMargin * 2) * previewScale) / lineHeight));
+  const headingLines = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) return 1;
+    context.font = `600 ${fontSize + 3}px ${selectedFamily}`;
+    const maxWidth = Math.max(140, Math.min(440, sheetWidth * 2.1) * (sheetWidth - sideMargin * 2 - 12) / sheetWidth);
+    const words = (title || "Мій конспект").split(/\s+/);
+    let rows = 1;
+    let line = "";
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && context.measureText(candidate).width > maxWidth) {
+        rows += 1;
+        line = word;
+      } else line = candidate;
+    }
+    return rows;
+  }, [title, selectedFamily, fontSize, sheetWidth, sideMargin, fontMetricsRevision]);
+  const pageWordCapacity = Math.max(50, Math.round((linesPerPage - headingLines) * writingWidth / (fontSize * 2.65)));
+  const targetNoteWords = Math.min(360, Math.max(180, Math.round(pageWordCapacity * 2.5)));
   const pages = useMemo(
-    () => paginateText(text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage),
-    [text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage]
+    () => paginateText(text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines),
+    [text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines, fontMetricsRevision]
   );
   const pageCount = pages.length;
   const shownPage = Math.min(previewPage, pageCount - 1);
+  const shownPageLineHeight = lineHeightForPage(
+    pages[shownPage]?.length || 0,
+    shownPage === 0 ? headingLines : 0,
+    (sheetHeight - topMargin * 2) * previewScale,
+    lineHeight,
+    Boolean(text.trim())
+  );
 
   function uploadFont(event) {
     const file = event.target.files?.[0];
@@ -379,7 +470,7 @@ function App() {
   function uploadBackground(event) {
     const file = event.target.files?.[0];
     if (file) {
-      if (background) URL.revokeObjectURL(background);
+      if (background.startsWith("blob:")) URL.revokeObjectURL(background);
       setBackground(URL.createObjectURL(file));
     }
   }
@@ -391,13 +482,28 @@ function App() {
     const dimensions = paperSize === "A5" ? [148, 210] : paperSize === "Letter" ? [216, 279] : [210, 297];
     const [pageW, pageH] = landscape ? [dimensions[1], dimensions[0]] : dimensions;
     const scale = 5.9;
-    const pageScale = scale / 2.1;
+    const pageScale = scale / previewScale;
     canvas.width = Math.round(pageW * scale);
     canvas.height = Math.round(pageH * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    ctx.fillStyle = "#fffefa";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const sourceLines = pages[shownPage] || [];
+    const pageLineHeight = lineHeightForPage(
+      sourceLines.length,
+      shownPage === 0 ? headingLines : 0,
+      (pageH - topMargin * 2) * scale,
+      lineHeight,
+      Boolean(text.trim())
+    );
+    const marginOnLeft = !background && shownPage % 2 === 1;
+    const marginX = canvas.width * ((sideMargin + (marginOnLeft ? 12 : 0)) / pageW);
+    const marginTopPx = canvas.height * (topMargin / pageH);
+    const rowGap = pageLineHeight * pageScale;
+    const firstTextBaseline = marginTopPx + rowGap * (shownPage === 0 ? headingLines + 0.75 : 0.75);
+    const maxContentWidth = (pageW - sideMargin * 2 - 12) * scale;
 
     if (background) {
       const image = new window.Image();
@@ -410,10 +516,10 @@ function App() {
         ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       }
     } else if (paperPattern !== "plain") {
-      const gap = lineHeight * pageScale;
-      ctx.strokeStyle = paperPattern === "grid" ? "#dce5eb" : "#d9e0e6";
+      const gap = pageLineHeight * pageScale;
+      ctx.strokeStyle = paperPattern === "grid" ? "#dce5eb" : "#a9d6ee";
       ctx.lineWidth = 1;
-      for (let y = 0; y < canvas.height; y += gap) {
+      for (let y = firstTextBaseline; y < canvas.height; y += gap) {
         for (let x = 0; x < canvas.width; x += gap) {
           if (paperPattern === "lined") {
             ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
@@ -429,32 +535,46 @@ function App() {
       }
     }
 
-    const marginX = canvas.width * ((sideMargin + 12) / pageW);
-    const marginTopPx = canvas.height * (topMargin / pageH);
     const marginBottom = canvas.height * 0.08;
     if (!background) {
-      ctx.strokeStyle = "#e5bdb8"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(canvas.width * (12 / pageW), 0); ctx.lineTo(canvas.width * (12 / pageW), canvas.height); ctx.stroke();
+      ctx.strokeStyle = "#e6aab2"; ctx.lineWidth = 2;
+      const marginPosition = marginOnLeft ? 12 : pageW - 12;
+      ctx.beginPath(); ctx.moveTo(canvas.width * (marginPosition / pageW), 0); ctx.lineTo(canvas.width * (marginPosition / pageW), canvas.height); ctx.stroke();
     }
     ctx.fillStyle = ink;
-    ctx.font = `600 ${Math.round(fontSize * pageScale)}px ${selectedFamily}`;
-    ctx.fillText(title || "Мій конспект", marginX, marginTopPx);
-    ctx.font = `${Math.round(fontSize * pageScale)}px ${selectedFamily}`;
-    const rowGap = lineHeight * pageScale;
-    let y = marginTopPx + rowGap * 1.5;
-    const sourceLines = pages[shownPage] || [];
-    const maxWidth = canvas.width - marginX - canvas.width * 0.08;
-    for (const sourceLine of sourceLines) {
-      const words = sourceLine.split(/\s+/);
-      let line = "";
-      for (const word of words) {
-        const candidate = line ? `${line} ${word}` : word;
-        if (line && ctx.measureText(candidate).width > maxWidth) {
-          ctx.fillText(line, marginX, y); y += rowGap; line = word;
-        } else line = candidate;
+    if (shownPage === 0) {
+      ctx.font = `600 ${Math.round((fontSize + 3) * pageScale)}px ${selectedFamily}`;
+      let headingLine = "";
+      let headingY = marginTopPx + rowGap * 0.75;
+      for (const word of (title || "Мій конспект").split(/\s+/)) {
+        const candidate = headingLine ? `${headingLine} ${word}` : word;
+        if (headingLine && ctx.measureText(candidate).width > maxContentWidth) {
+          ctx.fillText(headingLine, marginX, headingY);
+          headingY += rowGap;
+          headingLine = word;
+        } else headingLine = candidate;
       }
-      if (line) { ctx.fillText(line, marginX, y); y += rowGap; }
-      else y += rowGap;
+      if (headingLine) ctx.fillText(headingLine, marginX, headingY);
+    }
+    ctx.font = `${Math.round(fontSize * pageScale)}px ${selectedFamily}`;
+    let y = firstTextBaseline;
+    const maxWidth = maxContentWidth;
+    for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
+      const sourceLine = sourceLines[lineIndex];
+      const words = sourceLine.split(/\s+/).filter(Boolean);
+      const isFinalLine = shownPage === pages.length - 1 && lineIndex === sourceLines.length - 1;
+      if (words.length > 1 && !isFinalLine) {
+        const wordsWidth = words.reduce((width, word) => width + ctx.measureText(word).width, 0);
+        const wordGap = Math.max(0, (maxWidth - wordsWidth) / (words.length - 1));
+        let x = marginX;
+        for (const word of words) {
+          ctx.fillText(word, x, y);
+          x += ctx.measureText(word).width + wordGap;
+        }
+      } else if (sourceLine) {
+        ctx.fillText(sourceLine, marginX, y);
+      }
+      y += rowGap;
     }
     ctx.fillStyle = "#9ca9a1";
     ctx.font = `${Math.round(10 * pageScale)}px sans-serif`;
@@ -716,7 +836,7 @@ function App() {
           <FontCreator glyphs={glyphs} setGlyphs={setGlyphs} onBack={openEditor} onApply={useCreatedFont} />
         ) : (
           <div className="editor-page">
-            <style>{`@page { size: ${paperSize === "Letter" ? "letter" : paperSize} ${orientation}; margin: 0; } @media print { html, body, #root, .app, .main-content, .editor-page, .editor-layout, .preview-section, .notebook-stage { width: ${sheetWidth}mm !important; } .notebook-paper { width: ${sheetWidth}mm !important; height: ${sheetHeight}mm !important; min-height: ${sheetHeight}mm !important; padding: ${topMargin}mm ${sideMargin}mm ${topMargin}mm ${sideMargin + 12}mm !important; } .paper-margin { left: 12mm !important; } .handwriting-text { font-size: ${fontSize * 1.8}px !important; line-height: ${lineHeight * 1.8}px !important; } .paper-content h2 { font-size: ${(fontSize + 6) * 1.8}px !important; line-height: ${lineHeight * 1.8}px !important; } .paper-lined { background-size: 100% ${lineHeight * 1.8}px !important; } .paper-grid { background-size: ${lineHeight * 1.8}px ${lineHeight * 1.8}px !important; } .paper-dots { background-size: ${lineHeight * 1.1}px ${lineHeight * 1.1}px !important; } }`}</style>
+            <style>{`@page { size: ${paperSize === "Letter" ? "letter" : paperSize} ${orientation}; margin: 0; } @media print { html, body, #root, .app, .main-content, .editor-page, .editor-layout, .preview-section, .notebook-stage { width: ${sheetWidth}mm !important; } .notebook-paper { width: ${sheetWidth}mm !important; height: ${sheetHeight}mm !important; min-height: ${sheetHeight}mm !important; padding: ${topMargin}mm ${sideMargin + 12}mm ${topMargin}mm ${sideMargin}mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .notebook-paper.paper-margin-left { padding-right: ${sideMargin}mm !important; padding-left: ${sideMargin + 12}mm !important; } .paper-margin { left: auto !important; right: 12mm !important; } .paper-margin-left .paper-margin { left: 12mm !important; right: auto !important; } .handwriting-text { font-size: ${fontSize * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-content h2 { font-size: ${(fontSize + 3) * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-lined { background-size: 100% var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-grid { background-size: var(--print-line-height) var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-dots { background-size: ${lineHeight * 1.1 * printScale}px ${lineHeight * 1.1 * printScale}px !important; } }`}</style>
             <div className="editor-heading">
               <button className="back-button" onClick={goHome}>
                 <ArrowLeft size={17} />
@@ -773,7 +893,7 @@ function App() {
                         onClick={() => setFont(style.name)}
                       >
                         <span style={{ fontFamily: style.family }}>
-                          Aa Bb Cc
+                          Аа Бб Вв
                         </span>
                         <small>{style.label}</small>
                       </button>
@@ -788,6 +908,24 @@ function App() {
 
                 <div className="control-section">
                   <label><Image size={16} /> ПАПІР І ФОРМАТ</label>
+                  <div className="background-options" aria-label="Готові фони паперу">
+                    {backgroundPresets.map((preset) => (
+                      <button
+                        key={preset.src || "plain"}
+                        type="button"
+                        className={`background-option ${background === preset.src ? "selected" : ""}`}
+                        onClick={() => {
+                          if (background.startsWith("blob:")) URL.revokeObjectURL(background);
+                          setBackground(preset.src);
+                          if (preset.src) setPaperPattern("grid");
+                        }}
+                        aria-pressed={background === preset.src}
+                      >
+                        {preset.src ? <img src={preset.src} alt="" /> : <span className="background-swatch">Aa</span>}
+                        <small>{preset.label}</small>
+                      </button>
+                    ))}
+                  </div>
                   <div className="settings-grid">
                     <select value={paperPattern} onChange={(e) => setPaperPattern(e.target.value)} aria-label="Розмітка паперу">
                       <option value="lined">У лінійку</option>
@@ -809,18 +947,19 @@ function App() {
                     <Upload size={15} /> Завантажити власний фон
                     <input type="file" accept="image/*" onChange={uploadBackground} />
                   </label>
-                  {background && <button className="clear-background" onClick={() => { URL.revokeObjectURL(background); setBackground(""); }}>Прибрати фон</button>}
+                  {background && !backgroundPresets.some((preset) => preset.src === background) && <button className="clear-background" onClick={() => { if (background.startsWith("blob:")) URL.revokeObjectURL(background); setBackground(""); }}>Прибрати власний фон</button>}
                 </div>
 
                 <div className="control-section">
                   <label><Type size={16} /> РОЗМІР І ІНТЕРВАЛ</label>
                   <div className="range-setting">
                     <span>Розмір тексту</span><strong>{fontSize} px</strong>
-                    <input type="range" min="16" max="32" value={fontSize} onChange={(e) => { const size = Number(e.target.value); setFontSize(size); setLineHeight((current) => Math.max(current, size + 4)); }} />
+                    <input type="range" min="14" max="32" value={fontSize} onChange={(e) => { const size = Number(e.target.value); setFontSize(size); setLineHeight((current) => Math.max(current, size + 2)); }} />
                   </div>
                   <div className="range-setting">
-                    <span>Міжрядковий інтервал</span><strong>{lineHeight} px</strong>
-                    <input type="range" min={fontSize + 4} max="50" value={Math.max(lineHeight, fontSize + 4)} onChange={(e) => setLineHeight(Number(e.target.value))} />
+                    <span>Міжрядковий інтервал</span><strong>{Math.round(shownPageLineHeight)} px</strong>
+                    <input type="range" min={fontSize + 2} max="50" value={Math.max(lineHeight, fontSize + 2)} onChange={(e) => setLineHeight(Number(e.target.value))} />
+                    <small className="control-hint">На неповній сторінці рядки автоматично розподіляються донизу.</small>
                   </div>
                   <div className="range-setting">
                     <span>Бокові поля</span><strong>{sideMargin} мм</strong>
@@ -849,7 +988,7 @@ function App() {
                   </label>
 
                   <div className="color-options">
-                    {["#344d68", "#303030", "#315d50", "#784b69", "#8b5548"].map((color) => (
+                    {["#1932aa", "#303030", "#315d50", "#784b69", "#8b5548"].map((color) => (
                       <button
                         key={color}
                         className={`color-option ${ink === color ? "selected" : ""}`}
@@ -882,6 +1021,10 @@ function App() {
                     <span>{wordCount} слів</span>
                     <span>{text.length} символів</span>
                   </div>
+                  <button className="expand-note-button" type="button" onClick={fillCurrentPage} disabled={!text.trim() || aiLoading}>
+                    <Sparkles size={15} /> {aiLoading ? "Заповнюю сторінку…" : "Заповнити сторінку за допомогою Ollama"}
+                  </button>
+                  {aiError && <small className="expand-note-error">{aiError}</small>}
                 </div>
               </section>
 
@@ -897,40 +1040,58 @@ function App() {
                 </div>
 
                 <div className="notebook-stage">
-                  {pages.map((pageLines, index) => (
-                    <div
-                      className={`notebook-paper paper-${paperPattern}`}
-                      key={index}
-                      style={{
-                        aspectRatio: `${sheetWidth} / ${sheetHeight}`,
-                        padding: `${topMargin}mm ${sideMargin}mm ${topMargin}mm ${sideMargin + 12}mm`,
-                        backgroundImage: background ? `url("${background}")` : undefined,
-                        backgroundSize: background ? "cover" : undefined,
-                        backgroundPosition: background ? "center" : undefined,
-                      }}
-                    >
-                      <div className="paper-margin" style={{ left: "12mm" }}></div>
+                  {pages.map((pageLines, index) => {
+                    const pageHeadingLines = index === 0 ? headingLines : 0;
+                    const pageLineHeight = lineHeightForPage(
+                      pageLines.length,
+                      pageHeadingLines,
+                      (sheetHeight - topMargin * 2) * previewScale,
+                      lineHeight,
+                      Boolean(text.trim())
+                    );
+                    const marginOnLeft = !background && index % 2 === 1;
+                    return (
+                      <div
+                        className={`notebook-paper paper-${paperPattern} paper-margin-${marginOnLeft ? "left" : "right"}`}
+                        key={index}
+                        style={{
+                          aspectRatio: `${sheetWidth} / ${sheetHeight}`,
+                          padding: `${topMargin * previewScale}px ${(sideMargin + (marginOnLeft ? 0 : 12)) * previewScale}px ${topMargin * previewScale}px ${(sideMargin + (marginOnLeft ? 12 : 0)) * previewScale}px`,
+                          backgroundSize: background ? "cover" : paperPattern === "lined" ? `100% ${pageLineHeight}px` : paperPattern === "grid" ? `${pageLineHeight}px ${pageLineHeight}px` : undefined,
+                          backgroundPosition: background ? "center" : `0 ${topMargin * previewScale + (pageHeadingLines + 0.75) * pageLineHeight}px`,
+                          backgroundImage: background ? `url("${background}")` : paperPattern === "lined" ? `repeating-linear-gradient(to bottom, transparent 0px, transparent ${pageLineHeight - 1}px, #a9d6ee ${pageLineHeight}px)` : undefined,
+                          "--print-line-offset": `${(pageHeadingLines + 0.75) * pageLineHeight * printScale}px`,
+                          "--print-line-height": `${pageLineHeight * printScale}px`,
+                        }}
+                      >
+                        {!background && <div className="paper-margin" style={{ left: marginOnLeft ? `${12 * previewScale}px` : "auto", right: marginOnLeft ? "auto" : `${12 * previewScale}px` }}></div>}
 
-                      <div className="paper-content">
-                        {index === 0 ? (
-                          <h2 style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize + 6}px` }}>
-                            {title || "Мій конспект"}
-                          </h2>
-                        ) : (
-                          <div className="continuation-title">{title || "Мій конспект"}</div>
-                        )}
+                        <div className="paper-content">
+                          {index === 0 ? (
+                            <h2 style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize + 3}px`, lineHeight: `${pageLineHeight}px`, marginBottom: 0 }}>
+                              {title || "Мій конспект"}
+                            </h2>
+                          ) : null}
 
-                        <div
-                          className="handwriting-text"
-                          style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize}px`, lineHeight: `${lineHeight}px` }}
-                        >
-                          {text ? pageLines.join("\n") : "Тут з'являтиметься твій текст..."}
+                          <div
+                            className="handwriting-text"
+                            style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize}px`, lineHeight: `${pageLineHeight}px` }}
+                          >
+                            {text ? pageLines.map((line, lineIndex) => (
+                              <div
+                                className={`handwriting-line ${index === pages.length - 1 && lineIndex === pageLines.length - 1 ? "last-line" : ""}`}
+                                key={`${index}-${lineIndex}`}
+                              >
+                                {line}
+                              </div>
+                            )) : "Тут з'являтиметься твій текст..."}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="paper-page-number">{index + 1}</div>
-                    </div>
-                  ))}
+                        <div className="paper-page-number">{index + 1}</div>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <div className="preview-footer">
