@@ -46,9 +46,16 @@ const handwritingStyles = [
 ];
 
 const backgroundPresets = [
-  { src: "", label: "Без фото" },
-  { src: "/backgrounds/grid-notebook-warm.jpg", label: "Теплий лист" },
-  { src: "/backgrounds/grid-notebook-white.jpg", label: "Світлий лист" },
+  { src: "", pattern: "lined", label: "Лінійка" },
+  { src: "", pattern: "grid", label: "Клітинка" },
+  { src: "", pattern: "dots", label: "Крапки" },
+  { src: "", pattern: "plain", label: "Чистий" },
+  { src: "", pattern: "college", label: "З полями" },
+  { src: "", pattern: "wide-lined", label: "Широка лінійка" },
+  { src: "", pattern: "cream", label: "Кремовий" },
+  { src: "", pattern: "blue-paper", label: "Блакитний" },
+  { src: "/backgrounds/grid-notebook-warm.jpg", pattern: "grid", label: "Тепла тетрадь" },
+  { src: "/backgrounds/grid-notebook-white.jpg", pattern: "grid", label: "Світла тетрадь" },
 ];
 
 const fontCharacters = Array.from(
@@ -274,7 +281,9 @@ function App() {
   const [glyphs, setGlyphs] = useState(savedGlyphs);
   const [showAiDialog, setShowAiDialog] = useState(false);
   const [aiTopic, setAiTopic] = useState("");
-  const [aiModel, setAiModel] = useState("qwen2.5:1.5b");
+  const [aiProvider, setAiProvider] = useState(() => localStorage.getItem("notecraft-ai-provider") || "ollama");
+  const [aiModel, setAiModel] = useState(() => localStorage.getItem("notecraft-ai-model") || "qwen2.5:1.5b");
+  const [aiApiKey, setAiApiKey] = useState(() => sessionStorage.getItem("notecraft-ai-key") || "");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
   const [text, setText] = useState((savedDraft.text || "").replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
@@ -323,33 +332,61 @@ function App() {
     setPage("editor");
   }
 
+  function saveAiProvider(value) {
+    const defaultModels = { ollama: "qwen2.5:1.5b", groq: "openai/gpt-oss-20b", openrouter: "meta-llama/llama-3.3-70b-instruct:free" };
+    setAiProvider(value);
+    localStorage.setItem("notecraft-ai-provider", value);
+    setAiModel(defaultModels[value]);
+    localStorage.setItem("notecraft-ai-model", defaultModels[value]);
+  }
+
+  function saveAiKey(value) {
+    setAiApiKey(value);
+    if (value) sessionStorage.setItem("notecraft-ai-key", value);
+    else sessionStorage.removeItem("notecraft-ai-key");
+  }
+
+  async function askAi(messages) {
+    if (aiProvider === "ollama") {
+      const response = await fetch("/ollama-api/api/chat", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: aiModel, stream: false, messages }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Ollama не ответила.");
+      return result.message?.content?.trim();
+    }
+    if (!aiApiKey.trim()) throw new Error("Введи API-ключ выбранного сервиса.");
+    const endpoint = aiProvider === "groq"
+      ? "https://api.groq.com/openai/v1/chat/completions"
+      : "https://openrouter.ai/api/v1/chat/completions";
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${aiApiKey.trim()}` },
+      body: JSON.stringify({ model: aiModel, stream: false, max_tokens: 4096, messages }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || `Ошибка AI-сервиса (${response.status}).`);
+    return result.choices?.[0]?.message?.content?.trim();
+  }
+
   async function generateNotes() {
     if (!aiTopic.trim()) return;
     setAiLoading(true);
     setAiError("");
     try {
-      const response = await fetch("/ollama-api/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: aiModel,
-          stream: false,
-          messages: [
-            { role: "system", content: `Ти помічник для навчання. Пиши українською повний конспект приблизно на ${targetNoteWords} слів, щоб він займав кілька щільно заповнених сторінок. Розбий матеріал на 3–5 коротких підзаголовків і тези по суті. Пиши без порожніх рядків; не повторюй назву теми. Включи визначення, причини або принципи, наслідки та приклади. Не вигадуй фактів; якщо тема неоднозначна, зазнач це.` },
+      const messages = [
+            { role: "system", content: `Ти помічник для навчання. Пиши українською повний конспект приблизно на ${targetNoteWords} слів, орієнтовно ${Math.max(2, Math.ceil(targetNoteWords / Math.max(1, pageWordCapacity)))} щільно заповнених сторінок. Не відповідай коротким вступом: розкрий тему детально. Розбий матеріал на короткі підзаголовки й тези по суті. Пиши без порожніх рядків; не повторюй назву теми. Включи визначення, причини або принципи, наслідки, приклади та важливі деталі. Не вигадуй фактів; якщо тема неоднозначна, зазнач це.` },
             { role: "user", content: `Підготуй повний навчальний конспект на тему: ${aiTopic.trim()}` },
-          ],
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Модель не відповіла.");
-      const generated = result.message?.content?.trim();
+      ];
+      const generated = await askAi(messages);
       if (!generated) throw new Error("Модель повернула порожню відповідь.");
       setTitle(`Конспект: ${aiTopic.trim()}`);
       setText(generated.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
       setPage("editor");
       setShowAiDialog(false);
-    } catch {
-      setAiError(`Не вдалося під'єднати Ollama. Встанови її та запусти модель командою: ollama run ${aiModel}`);
+    } catch (error) {
+      setAiError(error.message || (aiProvider === "ollama" ? `Перевір Ollama: ollama run ${aiModel}` : "Не вдалося під'єднатися до AI-сервісу."));
     } finally {
       setAiLoading(false);
     }
@@ -360,25 +397,15 @@ function App() {
     setAiLoading(true);
     setAiError("");
     try {
-      const response = await fetch("/ollama-api/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: aiModel,
-          stream: false,
-          messages: [
-            { role: "system", content: `Ти редагуєш навчальний конспект українською. Збережи всі наявні ключові факти, не стискай текст. Якщо в ньому менше ${pageWordCapacity} слів — доповни поясненнями до приблизно ${pageWordCapacity} слів, щоб заповнити сторінку. Переформулюй матеріал у зрозумілі тези, без порожніх рядків і повтору заголовка. Якщо текст довший, прибирай лише повтори. Не вигадуй фактів.` },
+      const messages = [
+            { role: "system", content: `Ти редагуєш навчальний конспект українською. Збережи всі наявні факти й формулювання, нічого не стискай і не видаляй. Розшир конспект до приблизно ${Math.ceil(pageWordCapacity * 1.2)} слів, щоб щільно заповнити сторінку від верхнього до нижнього поля. Додавай корисні пояснення, визначення, приклади та зв'язки між тезами; не повторюй одну думку різними словами. Розбий на читабельні абзаци без порожніх рядків; не повторюй заголовок. Не вигадуй фактів.` },
             { role: "user", content: `Тема: ${title}\nПоточний конспект:\n${text}` },
-          ],
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Модель не відповіла.");
-      const generated = result.message?.content?.trim();
+      ];
+      const generated = await askAi(messages);
       if (!generated) throw new Error("Модель повернула порожню відповідь.");
       setText(generated.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
-    } catch {
-      setAiError(`Не вдалося під'єднати Ollama. Перевір Ollama та модель ${aiModel}.`);
+    } catch (error) {
+      setAiError(error.message || `Не вдалося під'єднатися до AI-сервісу ${aiProvider}.`);
     } finally {
       setAiLoading(false);
     }
@@ -404,7 +431,8 @@ function App() {
     ? text.trim().split(/\s+/).length
     : 0;
 
-  const paperMm = paperSize === "A5" ? [148, 210] : paperSize === "Letter" ? [216, 279] : [210, 297];
+  const paperDimensions = { A3: [297, 420], A4: [210, 297], A5: [148, 210], A6: [105, 148], Letter: [216, 279], Legal: [216, 356], Tabloid: [279, 432], Postcard: [102, 152] };
+  const paperMm = paperDimensions[paperSize] || paperDimensions.A4;
   const sheetWidth = orientation === "landscape" ? paperMm[1] : paperMm[0];
   const sheetHeight = orientation === "landscape" ? paperMm[0] : paperMm[1];
   const previewScale = Math.min(440, sheetWidth * 2.1) / sheetWidth;
@@ -430,7 +458,7 @@ function App() {
     return rows;
   }, [title, selectedFamily, fontSize, sheetWidth, sideMargin, fontMetricsRevision]);
   const pageWordCapacity = Math.max(50, Math.round((linesPerPage - headingLines) * writingWidth / (fontSize * 2.65)));
-  const targetNoteWords = Math.min(360, Math.max(180, Math.round(pageWordCapacity * 2.5)));
+  const targetNoteWords = Math.min(900, Math.max(420, Math.round(pageWordCapacity * 2.8)));
   const pages = useMemo(
     () => paginateText(text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines),
     [text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines, fontMetricsRevision]
@@ -479,7 +507,7 @@ function App() {
     await document.fonts.ready;
     const canvas = document.createElement("canvas");
     const landscape = orientation === "landscape";
-    const dimensions = paperSize === "A5" ? [148, 210] : paperSize === "Letter" ? [216, 279] : [210, 297];
+    const dimensions = paperDimensions[paperSize] || paperDimensions.A4;
     const [pageW, pageH] = landscape ? [dimensions[1], dimensions[0]] : dimensions;
     const scale = 5.9;
     const pageScale = scale / previewScale;
@@ -515,13 +543,16 @@ function App() {
         const h = image.height * ratio;
         ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       }
-    } else if (paperPattern !== "plain") {
+    } else {
+      const paperColors = { cream: "#fffaf0", "blue-paper": "#f5fbff" };
+      ctx.fillStyle = paperColors[paperPattern] || "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       const gap = pageLineHeight * pageScale;
-      ctx.strokeStyle = paperPattern === "grid" ? "#dce5eb" : "#a9d6ee";
+      ctx.strokeStyle = paperPattern === "grid" ? "#dce5eb" : paperPattern === "blue-paper" ? "#b7d9ea" : paperPattern === "cream" ? "#eadfc8" : "#a9d6ee";
       ctx.lineWidth = 1;
       for (let y = firstTextBaseline; y < canvas.height; y += gap) {
         for (let x = 0; x < canvas.width; x += gap) {
-          if (paperPattern === "lined") {
+          if (["lined", "college", "wide-lined", "cream", "blue-paper"].includes(paperPattern)) {
             ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
             break;
           }
@@ -561,19 +592,7 @@ function App() {
     const maxWidth = maxContentWidth;
     for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
       const sourceLine = sourceLines[lineIndex];
-      const words = sourceLine.split(/\s+/).filter(Boolean);
-      const isFinalLine = shownPage === pages.length - 1 && lineIndex === sourceLines.length - 1;
-      if (words.length > 1 && !isFinalLine) {
-        const wordsWidth = words.reduce((width, word) => width + ctx.measureText(word).width, 0);
-        const wordGap = Math.max(0, (maxWidth - wordsWidth) / (words.length - 1));
-        let x = marginX;
-        for (const word of words) {
-          ctx.fillText(word, x, y);
-          x += ctx.measureText(word).width + wordGap;
-        }
-      } else if (sourceLine) {
-        ctx.fillText(sourceLine, marginX, y);
-      }
+      if (sourceLine) ctx.fillText(sourceLine, marginX, y, maxWidth);
       y += rowGap;
     }
     ctx.fillStyle = "#9ca9a1";
@@ -814,13 +833,27 @@ function App() {
                   <p>Модель створить чернетку, яку можна відредагувати та оформити в редакторі.</p>
                   <label htmlFor="ai-topic">Тема</label>
                   <textarea id="ai-topic" value={aiTopic} onChange={(event) => setAiTopic(event.target.value)} placeholder="Наприклад: фотосинтез, закони Ньютона, Київська Русь…" />
-                  <label htmlFor="ai-model">Локальна модель</label>
-                  <select id="ai-model" value={aiModel} onChange={(event) => setAiModel(event.target.value)}>
-                    <option value="qwen2.5:0.5b">Qwen 2.5 · 0.5B (398 MB)</option>
-                    <option value="qwen2.5:1.5b">Qwen 2.5 · 1.5B (986 MB)</option>
-                    <option value="qwen2.5:7b">Qwen 2.5 · 7B (4.7 GB)</option>
+                  <label htmlFor="ai-provider">AI-сервис</label>
+                  <select id="ai-provider" value={aiProvider} onChange={(event) => saveAiProvider(event.target.value)}>
+                    <option value="ollama">Ollama на компьютере · без ключа</option>
+                    <option value="groq">Groq API · быстрый бесплатный тариф</option>
+                    <option value="openrouter">OpenRouter API · модели :free</option>
                   </select>
-                  <small>Потрібна <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a>. Перший запуск завантажить вибрану модель на цей комп'ютер.</small>
+                  <label htmlFor="ai-model">{aiProvider === "ollama" ? "Локальная модель" : "ID модели"}</label>
+                  {aiProvider === "ollama" ? (
+                    <select id="ai-model" value={aiModel} onChange={(event) => { setAiModel(event.target.value); localStorage.setItem("notecraft-ai-model", event.target.value); }}>
+                      <option value="qwen2.5:0.5b">Qwen 2.5 · 0.5B (398 MB)</option>
+                      <option value="qwen2.5:1.5b">Qwen 2.5 · 1.5B (986 MB)</option>
+                      <option value="qwen2.5:7b">Qwen 2.5 · 7B (4.7 GB)</option>
+                    </select>
+                  ) : (
+                    <input id="ai-model" value={aiModel} onChange={(event) => { setAiModel(event.target.value); localStorage.setItem("notecraft-ai-model", event.target.value); }} placeholder="ID модели сервиса" />
+                  )}
+                  {aiProvider === "ollama" ? <small>Нужна <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a>. Модель должна быть загружена на этот компьютер.</small> : <>
+                    <label htmlFor="ai-api-key">API-ключ</label>
+                    <input id="ai-api-key" type="password" autoComplete="off" value={aiApiKey} onChange={(event) => saveAiKey(event.target.value)} placeholder="Вставь ключ от провайдера" />
+                    <small>Ключ хранится только в текущей сессии браузера. Текст отправляется выбранному AI-сервису. {aiProvider === "groq" ? <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Получить ключ Groq</a> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">Получить ключ OpenRouter</a>}</small>
+                  </>}
                   {aiError && <p className="ai-error">{aiError}</p>}
                   <button className="export-button ai-generate-button" onClick={generateNotes} disabled={aiLoading || !aiTopic.trim()}>{aiLoading ? "Створюю конспект…" : "Згенерувати конспект"}</button>
                 </section>
@@ -911,17 +944,17 @@ function App() {
                   <div className="background-options" aria-label="Готові фони паперу">
                     {backgroundPresets.map((preset) => (
                       <button
-                        key={preset.src || "plain"}
+                        key={preset.label}
                         type="button"
-                        className={`background-option ${background === preset.src ? "selected" : ""}`}
+                        className={`background-option ${background === preset.src && paperPattern === preset.pattern ? "selected" : ""}`}
                         onClick={() => {
                           if (background.startsWith("blob:")) URL.revokeObjectURL(background);
                           setBackground(preset.src);
-                          if (preset.src) setPaperPattern("grid");
+                          setPaperPattern(preset.pattern);
                         }}
-                        aria-pressed={background === preset.src}
+                        aria-pressed={background === preset.src && paperPattern === preset.pattern}
                       >
-                        {preset.src ? <img src={preset.src} alt="" /> : <span className="background-swatch">Aa</span>}
+                        {preset.src ? <img src={preset.src} alt="" /> : <span className={`background-swatch paper-swatch-${preset.pattern}`}>Aa</span>}
                         <small>{preset.label}</small>
                       </button>
                     ))}
@@ -934,9 +967,7 @@ function App() {
                       <option value="plain">Чистий аркуш</option>
                     </select>
                     <select value={paperSize} onChange={(e) => setPaperSize(e.target.value)} aria-label="Формат аркуша">
-                      <option value="A4">A4</option>
-                      <option value="A5">A5</option>
-                      <option value="Letter">Letter</option>
+                      {Object.keys(paperDimensions).map((size) => <option key={size} value={size}>{size === "Postcard" ? "Листівка" : size}</option>)}
                     </select>
                     <select value={orientation} onChange={(e) => setOrientation(e.target.value)} aria-label="Орієнтація аркуша">
                       <option value="portrait">Книжкова</option>
@@ -1060,6 +1091,7 @@ function App() {
                           backgroundSize: background ? "cover" : paperPattern === "lined" ? `100% ${pageLineHeight}px` : paperPattern === "grid" ? `${pageLineHeight}px ${pageLineHeight}px` : undefined,
                           backgroundPosition: background ? "center" : `0 ${topMargin * previewScale + (pageHeadingLines + 0.75) * pageLineHeight}px`,
                           backgroundImage: background ? `url("${background}")` : paperPattern === "lined" ? `repeating-linear-gradient(to bottom, transparent 0px, transparent ${pageLineHeight - 1}px, #a9d6ee ${pageLineHeight}px)` : undefined,
+                          "--paper-rule": `${pageLineHeight}px`,
                           "--print-line-offset": `${(pageHeadingLines + 0.75) * pageLineHeight * printScale}px`,
                           "--print-line-height": `${pageLineHeight * printScale}px`,
                         }}
