@@ -1,15 +1,26 @@
 
+import { useMemo, useState } from "react";
 import {
   Clock3,
   Sparkles,
   Plus,
   ArrowUpRight,
-  FileText
+  FileText,
+  Search,
+  Trash2
 } from "lucide-react";
 
 function HomePage({
   notes,
   openEditor,
+  openNote,
+  deleteNote,
+  saveNote,
+  duplicateNote,
+  renameNote,
+  downloadNote,
+  importDocument,
+  openTemplate,
   showAiDialog,
   setShowAiDialog,
   aiTopic,
@@ -25,6 +36,27 @@ function HomePage({
   aiLoading,
   generateNotes
 }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useState("updated");
+  const [menuNoteId, setMenuNoteId] = useState(null);
+  const [now] = useState(() => Date.now());
+  const filteredNotes = useMemo(() => {
+    const visible = notes.filter((note) => {
+      const matchesQuery = `${note.title} ${note.text || ""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+      const recent = now - (note.lastOpenedAt || 0) < 7 * 24 * 60 * 60 * 1000;
+      const matchesFilter = filter === "archive" ? note.archived : filter === "favorite" ? note.favorite && !note.archived : filter === "recent" ? recent && !note.archived : !note.archived;
+      return matchesQuery && matchesFilter;
+    });
+    return visible.sort((a, b) => sort === "title"
+      ? (a.title || "").localeCompare(b.title || "", "uk")
+      : sort === "created"
+        ? (b.createdAt || 0) - (a.createdAt || 0)
+        : sort === "pages"
+          ? (b.pages || 0) - (a.pages || 0)
+          : (b.updatedAt || 0) - (a.updatedAt || 0));
+  }, [notes, query, filter, sort, now]);
+
   return (
     <div className="dashboard">
       <section className="welcome-section">
@@ -77,13 +109,13 @@ function HomePage({
             <ArrowUpRight className="card-arrow" size={20} />
           </button>
 
-          <button className="create-card" onClick={openEditor}>
+          <button className="create-card" onClick={() => document.getElementById("note-import")?.click()}>
             <div className="create-icon">
               <FileText size={22} />
             </div>
             <div>
-              <h3>Завантажити файл</h3>
-              <p>PDF, DOCX або фотографія</p>
+              <h3>Імпортувати файл</h3>
+              <p>TXT, MD або HTML</p>
             </div>
             <ArrowUpRight className="card-arrow" size={20} />
           </button>
@@ -104,8 +136,16 @@ function HomePage({
             </div>
             <ArrowUpRight className="card-arrow" size={20} />
           </button>
+
+          <button className="create-card template-card" onClick={() => openTemplate("lecture")}>
+            <div className="create-icon"><FileText size={22} /></div>
+            <div><h3>Створити за шаблоном</h3><p>Структура конспекту лекції</p></div>
+            <ArrowUpRight className="card-arrow" size={20} />
+          </button>
         </div>
       </section>
+
+      <input id="note-import" className="visually-hidden" type="file" accept=".txt,.md,.html,.htm,text/plain,text/markdown,text/html" onChange={(event) => { importDocument(event.target.files?.[0]); event.target.value = ""; }} />
 
       <section className="notes-section">
         <div className="section-heading">
@@ -113,37 +153,62 @@ function HomePage({
             <span className="eyebrow">ТВОЯ БІБЛІОТЕКА</span>
             <h2>Останні конспекти</h2>
           </div>
-          <button className="view-all">
+          <button className="view-all" onClick={() => document.getElementById("note-search")?.focus()}>
             Усі конспекти <ArrowUpRight size={16} />
           </button>
         </div>
 
+        <label className="library-search" htmlFor="note-search">
+          <Search size={17} />
+          <input id="note-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Пошук за назвою або текстом" />
+        </label>
+        <div className="library-tools">
+          <div className="library-filters" aria-label="Фільтр конспектів">
+            {[['all', 'Усі'], ['favorite', 'Обрані'], ['recent', 'Нещодавно відкриті'], ['archive', 'Архів']].map(([value, label]) => <button key={value} className={filter === value ? "selected" : ""} onClick={() => setFilter(value)}>{label}</button>)}
+          </div>
+          <select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Сортування конспектів">
+            <option value="updated">За зміненням</option><option value="created">Нові створені</option><option value="title">За назвою</option><option value="pages">За сторінками</option>
+          </select>
+        </div>
+
         <div className="notes-grid">
-          {notes.map((note) => (
-            <article className="note-card" key={note.title}>
+          {filteredNotes.map((note) => (
+            <article className="note-card" key={note.id} onClick={() => openNote(note)} role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter") openNote(note); }}>
               <div className={`note-preview ${note.color}`}>
                 <div className="preview-page">
-                  <div className="preview-title">{note.title}</div>
-                  <div className="preview-line"></div>
-                  <div className="preview-line"></div>
-                  <div className="preview-line short"></div>
-                  <div className="preview-highlight"></div>
-                  <div className="preview-line"></div>
-                  <div className="preview-line short"></div>
+                  <div className="preview-title">{note.title || "Мій конспект"}</div>
+                  {(note.text || "Додай текст у редакторі, щоб побачити його тут.").slice(0, 260).split(/\s+/).reduce((rows, word) => {
+                    const last = rows.at(-1) || "";
+                    const next = last ? `${last} ${word}` : word;
+                    if (next.length > 29) rows.push(word); else if (rows.length) rows[rows.length - 1] = next; else rows.push(next);
+                    return rows;
+                  }, []).slice(0, 8).map((row, rowIndex) => <div className={`preview-line${rowIndex % 3 === 2 ? " short" : ""}`} key={`${rowIndex}-${row.slice(0, 8)}`}>{row}</div>)}
                 </div>
-                <span className="page-count">{note.pages} стор.</span>
+                <span className="page-count">{note.pages || ""} {note.pages ? "стор." : ""}</span>
               </div>
 
               <div className="note-details">
                 <div>
-                  <span className="note-subject">{note.subject}</span>
-                  <h3>{note.title}</h3>
-                  <p>{note.date}</p>
+                  <span className="note-subject">{note.subject || "Конспект"}</span>
+                  <h3>{note.title || "Мій конспект"}</h3>
+                  <p>{new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" }).format(note.updatedAt ? new Date(note.updatedAt) : new Date())}</p>
                 </div>
-                <button className="more-button">•••</button>
+                <div className="note-menu-wrap">
+                  <button className="more-button" title="Дії з конспектом" aria-label="Дії з конспектом" aria-expanded={menuNoteId === note.id} onClick={(event) => { event.stopPropagation(); setMenuNoteId(menuNoteId === note.id ? null : note.id); }}>•••</button>
+                  {menuNoteId === note.id && <div className="note-menu" onClick={(event) => event.stopPropagation()}>
+                    <button onClick={() => { openNote(note); setMenuNoteId(null); }}>Відкрити</button>
+                    <button onClick={() => { renameNote(note); setMenuNoteId(null); }}>Перейменувати</button>
+                    <button onClick={() => { duplicateNote(note); setMenuNoteId(null); }}>Створити копію</button>
+                    <button onClick={() => { saveNote({ ...note, favorite: !note.favorite }); setMenuNoteId(null); }}>{note.favorite ? "Зняти обране" : "В обране"}</button>
+                    <button onClick={() => { downloadNote(note); setMenuNoteId(null); }}>Завантажити TXT</button>
+                    <button onClick={() => { saveNote({ ...note, archived: !note.archived }); setMenuNoteId(null); }}>{note.archived ? "Відновити з архіву" : "Архівувати"}</button>
+                    <button className="danger" onClick={() => { if (window.confirm(`Видалити «${note.title || "Мій конспект"}»?`)) deleteNote(note.id); setMenuNoteId(null); }}><Trash2 size={14} /> Видалити</button>
+                  </div>}
+                </div>
               </div>
             </article>
           ))}
+          {!filteredNotes.length && <p className="library-empty">{notes.length ? "За цим запитом нічого не знайдено." : "Тут поки немає конспектів. Створи перший — він збережеться автоматично."}</p>}
         </div>
       </section>
 

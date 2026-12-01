@@ -2,42 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BookOpen, FileText, PenTool, Palette, FolderOpen,
-  Settings, Plus, Search, Bell, ArrowUpRight, Clock3,
-  Sparkles, ChevronRight, NotebookPen, ArrowLeft,
-  Download, Type, AlignLeft, Upload, Image, ChevronLeft
+  Settings, Search, Bell, ChevronRight, NotebookPen
 } from "lucide-react";
 import FontCreator from "./components/FontCreator";
 import HomePage from "./components/HomePage";
-import NotePreview from "./components/editor/NotePreview";
-import EditorSettings from "./components/editor/EditorSettings";
-import EditorHeader from "./components/editor/EditorHeader";
 import EditorPage from "./components/editor/EditorPage";
+import { useNoteLibrary } from "./hooks/useNoteLibrary";
+import { noteTemplates } from "./data/templates";
 
 import "./App.css";
-
-const notes = [
-  {
-    title: "Історія України",
-    subject: "Історія",
-    date: "28 листопада 2026",
-    color: "blue",
-    pages: 5
-  },
-  {
-    title: "Основи програмування",
-    subject: "Програмування",
-    date: "26 листопада 2026",
-    color: "green",
-    pages: 8
-  },
-  {
-    title: "Об'єктно-орієнтоване програмування",
-    subject: "C++",
-    date: "24 листопада 2026",
-    color: "pink",
-    pages: 6
-  }
-];
 
 const handwritingStyles = [
   { name: "Marck Script", label: "Як у зразку", family: "'Marck Script', 'Segoe Print', 'Comic Sans MS', cursive" },
@@ -103,10 +76,6 @@ function pageBackgroundFor(background, pageIndex) {
   return { source: background, side, flip: currentSide ? currentSide !== side : pageIndex % 2 === 1 };
 }
 
-const fontCharacters = Array.from(
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZабвгґдеєжзиіїйклмнопрстуфхцчшщьюяАБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ0123456789.,!?;:-()'’"
-);
-
 let handwritingMeasureContext = null;
 
 
@@ -129,12 +98,7 @@ function lineWordGap(line, fontFamily, fontSize, maxWidth) {
 
   const naturalGap = handwritingMeasureContext.measureText(" ").width;
   const availableGap = (maxWidth - wordsWidth) / (words.length - 1);
-  const maximumGap = fontSize * 0.65;
-
-  return Math.min(
-    maximumGap,
-    Math.max(naturalGap, availableGap)
-  );
+  return Math.max(naturalGap, availableGap);
 }
 
 function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage, headingLines, fontReady) {
@@ -156,28 +120,33 @@ function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, lines
     }
   };
 
-  const flowingText = content.replace(/\s*\n+\s*/g, " ").trim();
-  let line = "";
-  for (const word of flowingText.split(/\s+/).filter(Boolean)) {
-    // Split exceptionally long words so they cannot overflow the paper.
-    let remaining = word;
-    while (remaining && context.measureText(remaining).width > maxWidth) {
-      let splitAt = 1;
-      while (splitAt < remaining.length && context.measureText(remaining.slice(0, splitAt + 1)).width <= maxWidth) splitAt += 1;
-      const chunk = remaining.slice(0, splitAt);
-      if (line) { pushLine(line); line = ""; }
-      pushLine(chunk);
-      remaining = remaining.slice(splitAt);
+  const paragraphs = content.replace(/\r/g, "").split("\n");
+  for (const paragraph of paragraphs) {
+    if (!paragraph.trim()) {
+      if (lines.length) pushLine("");
+      continue;
     }
-    const next = line ? `${line} ${remaining}` : remaining;
-    if (line && context.measureText(next).width > maxWidth) {
-      pushLine(line);
-      line = remaining;
-    } else {
-      line = next;
+    let line = "";
+    for (const word of paragraph.trim().split(/\s+/)) {
+      let remaining = word;
+      while (remaining && context.measureText(remaining).width > maxWidth) {
+        let splitAt = 1;
+        while (splitAt < remaining.length && context.measureText(remaining.slice(0, splitAt + 1)).width <= maxWidth) splitAt += 1;
+        const chunk = remaining.slice(0, splitAt);
+        if (line) { pushLine(line); line = ""; }
+        pushLine(chunk);
+        remaining = remaining.slice(splitAt);
+      }
+      const next = line ? `${line} ${remaining}` : remaining;
+      if (line && context.measureText(next).width > maxWidth) {
+        pushLine(line);
+        line = remaining;
+      } else {
+        line = next;
+      }
     }
+    if (line) pushLine(line);
   }
-  if (line) pushLine(line);
 
   if (lines.length || pages.length === 0) pages.push(lines);
   return pages;
@@ -190,6 +159,7 @@ function lineHeightForPage(lineCount, headingCount, availableHeight, preferredHe
 }
 
 function App() {
+  const { notes, ready: notesReady, saveNote, deleteNote } = useNoteLibrary();
   const [savedDraft] = useState(() => {
     let draft = {};
     try { draft = JSON.parse(localStorage.getItem("notecraft-draft") || "{}"); }
@@ -209,6 +179,8 @@ function App() {
     catch { return {}; }
   });
   const [page, setPage] = useState("home");
+  const [activeNoteId, setActiveNoteId] = useState(null);
+  const [saveStatus, setSaveStatus] = useState("Сохранено локально");
   const [theme, setTheme] = useState(savedDraft.theme || "light");
   const [glyphs, setGlyphs] = useState(savedGlyphs);
   const [showAiDialog, setShowAiDialog] = useState(false);
@@ -240,12 +212,14 @@ function App() {
   const [previewPage, setPreviewPage] = useState(0);
 
   useEffect(() => {
-    localStorage.setItem("notecraft-draft", JSON.stringify({
-      text, title, font, ink, paperPattern, paperSize, orientation,
-      fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme,
-      background: background.startsWith("/backgrounds/") ? background : background.startsWith("data:image/") ? "uploaded" : "",
-    }));
-  }, [text, title, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme, background]);
+    if (!notesReady || notes.length || !(savedDraft.text || savedDraft.title)) return;
+    const id = `legacy-${Date.now()}`;
+    saveNote({ id, title: savedDraft.title || "Мій новий конспект", text: savedDraft.text || "", ...savedDraft });
+  }, [notesReady, notes.length, savedDraft, saveNote]);
+
+  useEffect(() => {
+    if (activeNoteId) localStorage.setItem("notecraft-active-note", activeNoteId);
+  }, [activeNoteId]);
 
   useEffect(() => {
     localStorage.setItem("notecraft-font-glyphs", JSON.stringify(glyphs));
@@ -306,6 +280,7 @@ function App() {
       ];
       const generated = await askAi(messages);
       if (!generated) throw new Error("Модель повернула порожню відповідь.");
+      setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
       setTitle(`Конспект: ${aiTopic.trim()}`);
       setText(generated.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
       setPage("editor");
@@ -394,6 +369,21 @@ function App() {
     [text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines, fontMetricsRevision]
   );
   const pageCount = pages.length;
+  useEffect(() => {
+    if (!notesReady || page !== "editor" || !activeNoteId) return undefined;
+    const timer = window.setTimeout(async () => {
+      setSaveStatus("Зберігаю…");
+      const record = await saveNote({
+        id: activeNoteId, title, text, font, ink, paperPattern, paperSize, orientation,
+        fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin,
+        theme, background: background.startsWith("/backgrounds/") || background.startsWith("data:image/") ? background : "",
+        customFont, pages: pageCount,
+      });
+      setSaveStatus(record ? "Збережено" : "Не вдалося зберегти");
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [notesReady, page, activeNoteId, title, text, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme, background, customFont, pageCount, saveNote]);
+
   const shownPage = Math.min(previewPage, pageCount - 1);
   const shownPageLineHeight = lineHeightForPage(
     pages[shownPage]?.length || 0,
@@ -593,6 +583,93 @@ function App() {
     setPage("editor");
   }
 
+  function createNote() {
+    setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
+    setTitle("Мій новий конспект");
+    setText("");
+    setFont("Marck Script");
+    setInk("#1932aa");
+    setPreviewPage(0);
+    setPage("editor");
+  }
+
+  function openTemplate(templateId) {
+    const template = noteTemplates.find((item) => item.id === templateId);
+    if (!template) return createNote();
+    setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
+    setTitle(template.title);
+    setText(template.text);
+    setPreviewPage(0);
+    setPage("editor");
+  }
+
+  function openNote(note) {
+    saveNote({ ...note, lastOpenedAt: Date.now() });
+    setActiveNoteId(note.id);
+    setTitle(note.title || "Мій конспект");
+    setText(note.text || "");
+    setFont(note.font || "Marck Script");
+    setInk(note.ink || "#1932aa");
+    setPaperPattern(note.paperPattern || "lined");
+    setPaperSize(note.paperSize || "A4");
+    setOrientation(note.orientation || "portrait");
+    setFontSize(note.fontSize || 20);
+    setLineHeight(note.lineHeight || 22);
+    setLeftMargin(note.leftMargin ?? 14);
+    setRightMargin(note.rightMargin ?? 14);
+    setTopMargin(note.topMargin ?? 17);
+    setBottomMargin(note.bottomMargin ?? 17);
+    setTheme(note.theme || "light");
+    setBackground(note.background || "");
+    setCustomFont(note.customFont || "");
+    setPreviewPage(0);
+    setPage("editor");
+  }
+
+  function duplicateNote(note) {
+    const id = `note-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
+    saveNote({ ...note, id, title: `${note.title || "Мій конспект"} — копія`, createdAt: Date.now() });
+  }
+
+  function renameNote(note) {
+    const nextTitle = window.prompt("Нова назва конспекту", note.title || "Мій конспект");
+    if (nextTitle?.trim()) saveNote({ ...note, title: nextTitle.trim() });
+  }
+
+  function downloadNote(note) {
+    const blob = new Blob([`${note.title || "Мій конспект"}\n\n${note.text || ""}`], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${(note.title || "notecraft").replace(/[\\/:*?"<>|]/g, "-")}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importDocument(file) {
+    if (!file) return;
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (!(["txt", "md", "html", "htm"].includes(extension))) {
+      window.alert("Поки доступний імпорт TXT, MD та HTML. Для PDF і DOCX потрібен окремий модуль обробки.");
+      return;
+    }
+    try {
+      let content = await file.text();
+      if (["html", "htm"].includes(extension)) {
+        const documentContent = new DOMParser().parseFromString(content, "text/html");
+        content = documentContent.body.innerText || documentContent.body.textContent || "";
+      }
+      const cleanTitle = file.name.replace(/\.[^.]+$/, "");
+      setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
+      setTitle(cleanTitle || "Імпортований конспект");
+      setText(content.trim());
+      setPreviewPage(0);
+      setPage("editor");
+    } catch {
+      window.alert("Не вдалося прочитати файл. Спробуй зберегти його як TXT або MD і імпортувати ще раз.");
+    }
+  }
+
   function goHome() {
     setPage("home");
   }
@@ -611,6 +688,8 @@ function App() {
     goHome,
     downloadText,
     exportPng,
+    saveStatus,
+    title,
   };
 
   const settingsProps = {
@@ -781,7 +860,15 @@ function App() {
         {page === "home" ? (
   <HomePage
     notes={notes}
-    openEditor={openEditor}
+    openEditor={createNote}
+    openNote={openNote}
+    deleteNote={deleteNote}
+    saveNote={saveNote}
+    duplicateNote={duplicateNote}
+    renameNote={renameNote}
+    downloadNote={downloadNote}
+    importDocument={importDocument}
+    openTemplate={openTemplate}
     showAiDialog={showAiDialog}
     setShowAiDialog={setShowAiDialog}
     aiTopic={aiTopic}

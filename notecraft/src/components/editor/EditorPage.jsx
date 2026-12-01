@@ -15,7 +15,6 @@ function EditorPage({
     sheetWidth,
     sheetHeight,
     topMargin,
-    bottomMargin,
     sideMargin,
     fontSize,
     printScale,

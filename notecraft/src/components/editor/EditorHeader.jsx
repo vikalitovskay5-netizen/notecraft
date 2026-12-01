@@ -1,7 +1,7 @@
 
 import { ArrowLeft, Download, Image } from "lucide-react";
 
-function EditorHeader({ goHome, downloadText, exportPng }) {
+function EditorHeader({ goHome, downloadText, exportPng, saveStatus, title }) {
   return (
     <div className="editor-heading">
       <button className="back-button" onClick={goHome}>
@@ -11,8 +11,8 @@ function EditorHeader({ goHome, downloadText, exportPng }) {
 
       <div className="editor-title">
         <span className="eyebrow">NOTECRAFT EDITOR</span>
-        <h1>Твій новий конспект</h1>
-        <p>Створи сторінку, якою захочеться милуватися.</p>
+        <h1>{title || "Твій новий конспект"}</h1>
+        <p>{saveStatus || "Створи сторінку, якою захочеться милуватися."}</p>
       </div>
 
       <div className="export-actions">
