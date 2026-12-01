@@ -672,6 +672,42 @@
   padding: 24px;
 }
 
+.editor-settings-nav {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  margin: -12px -12px 22px;
+  padding: 8px 10px;
+  border: 1px solid #ebedeb;
+  border-radius: 10px;
+  background: #ffffffed;
+  backdrop-filter: blur(10px);
+  scrollbar-width: thin;
+}
+
+.editor-settings-nav button {
+  flex: 0 0 auto;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  color: #63736a;
+  background: #f2f5f2;
+  font: inherit;
+  font-size: 10px;
+}
+
+.editor-settings-nav button:hover {
+  color: #345447;
+  background: #e5eee8;
+}
+
+.control-section[id] {
+  scroll-margin-top: 72px;
+}
+
 .control-section {
   margin-bottom: 27px;
 }
@@ -867,6 +903,21 @@
   padding: 35px 30px 35px 55px;
 }
 
+.notebook-paper.photo-background::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background-image: var(--paper-photo);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+  transform: scaleX(var(--paper-photo-flip, 1));
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  pointer-events: none;
+}
+
 .paper-margin {
   position: absolute;
   left: 42px;
@@ -903,11 +954,18 @@
   justify-content: space-between;
 }
 
+.photo-paper-text {
+  flex: 1;
+  justify-content: space-between;
+}
+
 .handwriting-line {
   width: 100%;
   flex: 0 0 auto;
   height: inherit;
   line-height: inherit;
+  display: flex;
+  align-items: baseline;
   overflow: visible;
   text-align: left;
   text-align-last: left;
@@ -921,6 +979,7 @@
 
 .paper-page-number {
   position: absolute;
+  z-index: 1;
   bottom: 14px;
   right: 20px;
   color: #9ca9a1;
@@ -1367,6 +1426,16 @@
   color: #e7ece8;
   background: #202829;
   border-color: #364041;
+}
+
+.theme-dark .editor-settings-nav {
+  border-color: #3b4646;
+  background: #202829ed;
+}
+
+.theme-dark .editor-settings-nav button {
+  color: #bdc8c1;
+  background: #171e20;
 }
 
 .theme-dark .topbar {

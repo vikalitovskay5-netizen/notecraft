@@ -35,14 +35,16 @@ const notes = [
 ];
 
 const handwritingStyles = [
-  { name: "Marck Script", label: "Як у зразку", family: "'Marck Script', cursive" },
-  { name: "Pattaya", label: "Письмовий", family: "'Pattaya', cursive" },
-  { name: "Bad Script", label: "Рукописний", family: "'Bad Script', cursive" },
-  { name: "Caveat", label: "М'який", family: "'Caveat', cursive" },
-  { name: "Neucha", label: "Шкільний", family: "'Neucha', cursive" },
-  { name: "Pangolin", label: "Округлий", family: "'Pangolin', cursive" },
-  { name: "Underdog", label: "Вільний", family: "'Underdog', cursive" },
-  { name: "Lobster", label: "Виразний", family: "'Lobster', cursive" }
+  { name: "Marck Script", label: "Як у зразку", family: "'Marck Script', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Pattaya", label: "Письмовий", family: "'Pattaya', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Bad Script", label: "Рукописний", family: "'Bad Script', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Caveat", label: "М'який", family: "'Caveat', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Neucha", label: "Шкільний", family: "'Neucha', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Pangolin", label: "Округлий", family: "'Pangolin', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Underdog", label: "Вільний", family: "'Underdog', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Lobster", label: "Виразний", family: "'Lobster', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Shantell Sans", label: "Живий почерк", family: "'Shantell Sans', 'Segoe Print', 'Comic Sans MS', cursive" },
+  { name: "Comforter", label: "Каліграфічний", family: "'Comforter', 'Segoe Print', 'Comic Sans MS', cursive" }
 ];
 
 const backgroundPresets = [
@@ -54,13 +56,65 @@ const backgroundPresets = [
   { src: "", pattern: "wide-lined", label: "Широка лінійка" },
   { src: "", pattern: "cream", label: "Кремовий" },
   { src: "", pattern: "blue-paper", label: "Блакитний" },
-  { src: "/backgrounds/grid-notebook-warm.jpg", pattern: "grid", label: "Тепла тетрадь" },
-  { src: "/backgrounds/grid-notebook-white.jpg", pattern: "grid", label: "Світла тетрадь" },
+  { src: "/backgrounds/page-photo-old-warm.jpg", pattern: "grid", label: "Тепла тетрадь" },
+  { src: "/backgrounds/page-photo-old-white.jpg", pattern: "grid", label: "Світла тетрадь" },
+  { src: "/backgrounds/page-photo-blue-grid.jpg", pattern: "grid", label: "Синя клітинка" },
+  { src: "/backgrounds/page-photo-curved-grid.jpg", pattern: "grid", label: "Зошит із хвилею" },
+  { src: "/backgrounds/page-photo-binder-grid.jpg", pattern: "grid", label: "Клітинка з отворами" },
+  { src: "/backgrounds/page-photo-worksheet-grid.jpg", pattern: "grid", label: "Сірий зошит" },
+  { src: "/backgrounds/page-photo-blue-margin-left.jpg", pattern: "grid", label: "Синій — поле зліва" },
+  { src: "/backgrounds/page-photo-blue-margin-right.jpg", pattern: "grid", label: "Синій — поле справа" },
+  { src: "/backgrounds/page-photo-warm-margin-left.jpg", pattern: "grid", label: "Теплий — поле зліва" },
+  { src: "/backgrounds/page-photo-warm-margin-right.jpg", pattern: "grid", label: "Теплий — поле справа" },
+  { src: "/backgrounds/page-photo-lined-margin-left.jpg", pattern: "lined", label: "Лінійка — поле зліва" },
+  { src: "/backgrounds/page-photo-lined-margin-right.jpg", pattern: "lined", label: "Лінійка — поле справа" },
 ];
+
+function photoMarginSide(background) {
+  if (!background || background.startsWith("data:image/")) return null;
+  if (background.includes("margin-left") || background.includes("margin-right")) {
+    return background.endsWith("margin-left.jpg") ? "left" : "right";
+  }
+  if (background.includes("curved-grid")) return "left";
+  if (background.includes("blue-grid.jpg") || background.includes("page-photo-old-warm")) return "right";
+  return null;
+}
+
+function pageBackgroundFor(background, pageIndex) {
+  const side = pageIndex % 2 === 0 ? "left" : "right";
+  if (!background) return { source: "", side, flip: false };
+
+  const counterpart = background.includes("margin-left")
+    ? background.replace("margin-left", "margin-right")
+    : background.includes("margin-right")
+      ? background.replace("margin-right", "margin-left")
+      : "";
+  if (counterpart && backgroundPresets.some((preset) => preset.src === counterpart)) {
+    const source = photoMarginSide(background) === side ? background : counterpart;
+    return { source, side, flip: false };
+  }
+
+  const currentSide = photoMarginSide(background);
+  return { source: background, side, flip: currentSide ? currentSide !== side : pageIndex % 2 === 1 };
+}
 
 const fontCharacters = Array.from(
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZабвгґдеєжзиіїйклмнопрстуфхцчшщьюяАБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ0123456789.,!?;:-()'’"
 );
+
+let handwritingMeasureContext = null;
+
+function lineWordGap(line, fontFamily, fontSize, maxWidth) {
+  const words = line.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return 0;
+  if (!handwritingMeasureContext) {
+    handwritingMeasureContext = document.createElement("canvas").getContext("2d");
+  }
+  if (!handwritingMeasureContext) return 0;
+  handwritingMeasureContext.font = `${fontSize}px ${fontFamily}`;
+  const wordsWidth = words.reduce((sum, word) => sum + handwritingMeasureContext.measureText(word).width, 0);
+  return Math.max(0, (maxWidth - wordsWidth) / (words.length - 1));
+}
 
 function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
   const [active, setActive] = useState("а");
@@ -70,8 +124,6 @@ function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
   const [working, setWorking] = useState(false);
   const canvasRef = useRef(null);
   const currentStroke = useRef(null);
-
-  useEffect(() => setStrokes(glyphs[active] || []), [active, glyphs]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -142,6 +194,11 @@ function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
     setGlyphs((all) => next.length ? { ...all, [active]: next } : Object.fromEntries(Object.entries(all).filter(([key]) => key !== active)));
   }
 
+  function selectGlyph(character) {
+    setActive(character);
+    setStrokes(glyphs[character] || []);
+  }
+
   async function buildFont() {
     setWorking(true);
     try {
@@ -196,7 +253,7 @@ function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
       <div className="font-creator-layout">
         <aside className="glyph-picker" aria-label="Алфавіт">
           {fontCharacters.map((character) => (
-            <button key={character} className={active === character ? "selected" : glyphs[character]?.length ? "drawn" : ""} onClick={() => setActive(character)}>{character}</button>
+            <button key={character} className={active === character ? "selected" : glyphs[character]?.length ? "drawn" : ""} onClick={() => selectGlyph(character)}>{character}</button>
           ))}
         </aside>
         <div className="glyph-workbench">
@@ -215,12 +272,12 @@ function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
   );
 }
 
-function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage, headingLines) {
+function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage, headingLines, fontReady) {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
   if (!context) return [[content]];
 
-  context.font = `${fontSize}px ${fontFamily}`;
+  context.font = `${fontSize}px ${fontReady ? fontFamily : "cursive"}`;
   const pages = [];
   let lines = [];
   let capacity = Math.max(3, linesPerPage - headingLines);
@@ -269,8 +326,18 @@ function lineHeightForPage(lineCount, headingCount, availableHeight, preferredHe
 
 function App() {
   const [savedDraft] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("notecraft-draft") || "{}"); }
-    catch { return {}; }
+    let draft = {};
+    try { draft = JSON.parse(localStorage.getItem("notecraft-draft") || "{}"); }
+    catch { /* Keep the empty fallback draft. */ }
+    if (localStorage.getItem("notecraft-layout-version") !== "3") {
+      draft = {
+        ...draft,
+        text: (draft.text || "").replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim(),
+        font: "Marck Script", ink: "#1932aa", paperPattern: "lined", fontSize: 20, lineHeight: 22,
+      };
+      localStorage.setItem("notecraft-layout-version", "3");
+    }
+    return draft;
   });
   const [savedGlyphs] = useState(() => {
     try { return JSON.parse(localStorage.getItem("notecraft-font-glyphs") || "{}"); }
@@ -288,16 +355,21 @@ function App() {
   const [aiError, setAiError] = useState("");
   const [text, setText] = useState((savedDraft.text || "").replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
   const [title, setTitle] = useState(savedDraft.title || "Мій новий конспект");
-  const [font, setFont] = useState(handwritingStyles.some((style) => style.name === savedDraft.font) && !["Caveat", "Lobster"].includes(savedDraft.font) ? savedDraft.font : "Marck Script");
-  const [ink, setInk] = useState(!savedDraft.ink || savedDraft.ink === "#344d68" ? "#1932aa" : savedDraft.ink);
+  const [font, setFont] = useState(handwritingStyles.some((style) => style.name === savedDraft.font) ? savedDraft.font : "Marck Script");
+  const [ink, setInk] = useState(savedDraft.ink || "#1932aa");
   const [paperPattern, setPaperPattern] = useState(savedDraft.paperPattern === "grid" ? "lined" : savedDraft.paperPattern || "lined");
   const [paperSize, setPaperSize] = useState(savedDraft.paperSize || "A4");
   const [orientation, setOrientation] = useState(savedDraft.orientation || "portrait");
-  const [fontSize, setFontSize] = useState([18, 23, 27].includes(savedDraft.fontSize) ? 20 : savedDraft.fontSize || 20);
-  const [lineHeight, setLineHeight] = useState([21, 30, 34].includes(savedDraft.lineHeight) ? 22 : savedDraft.lineHeight || 22);
-  const [sideMargin, setSideMargin] = useState(savedDraft.sideMargin || 14);
-  const [topMargin, setTopMargin] = useState(savedDraft.topMargin || 17);
-  const [background, setBackground] = useState(savedDraft.background || "");
+  const [fontSize, setFontSize] = useState(savedDraft.fontSize || 20);
+  const [lineHeight, setLineHeight] = useState(savedDraft.lineHeight || 22);
+  const [leftMargin, setLeftMargin] = useState(savedDraft.leftMargin ?? savedDraft.sideMargin ?? 14);
+  const [rightMargin, setRightMargin] = useState(savedDraft.rightMargin ?? savedDraft.sideMargin ?? 14);
+  const sideMargin = savedDraft.sideMargin ?? 14;
+  const [topMargin, setTopMargin] = useState(savedDraft.topMargin ?? 17);
+  const [bottomMargin, setBottomMargin] = useState(savedDraft.bottomMargin ?? savedDraft.topMargin ?? 17);
+  const [background, setBackground] = useState(() => savedDraft.background === "uploaded"
+    ? localStorage.getItem("notecraft-background-upload") || ""
+    : savedDraft.background || "");
   const [customFont, setCustomFont] = useState("");
   const [fontMetricsRevision, setFontMetricsRevision] = useState(0);
   const [previewPage, setPreviewPage] = useState(0);
@@ -305,22 +377,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem("notecraft-draft", JSON.stringify({
       text, title, font, ink, paperPattern, paperSize, orientation,
-      fontSize, lineHeight, sideMargin, topMargin, theme,
-      background: background.startsWith("/backgrounds/") ? background : "",
+      fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme,
+      background: background.startsWith("/backgrounds/") ? background : background.startsWith("data:image/") ? "uploaded" : "",
     }));
-  }, [text, title, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, sideMargin, topMargin, theme, background]);
-
-  useEffect(() => {
-    if (localStorage.getItem("notecraft-layout-version") === "3") return;
-    setFont("Marck Script");
-    setInk("#1932aa");
-    setPaperPattern("lined");
-    setFontSize(20);
-    setLineHeight(22);
-    setText((current) => current.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
-    setPreviewPage(0);
-    localStorage.setItem("notecraft-layout-version", "3");
-  }, []);
+  }, [text, title, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme, background]);
 
   useEffect(() => {
     localStorage.setItem("notecraft-font-glyphs", JSON.stringify(glyphs));
@@ -416,7 +476,7 @@ function App() {
   );
 
   const selectedFamily = font === "custom" && customFont
-    ? `'${customFont}', cursive`
+    ? `'${customFont}', 'Segoe Print', 'Comic Sans MS', cursive`
     : selectedStyle.family;
 
   useEffect(() => {
@@ -433,18 +493,23 @@ function App() {
 
   const paperDimensions = { A3: [297, 420], A4: [210, 297], A5: [148, 210], A6: [105, 148], Letter: [216, 279], Legal: [216, 356], Tabloid: [279, 432], Postcard: [102, 152] };
   const paperMm = paperDimensions[paperSize] || paperDimensions.A4;
+  const printPaperSize = { Letter: "letter", Legal: "legal", Tabloid: "tabloid", Postcard: "102mm 152mm" }[paperSize] || paperSize;
   const sheetWidth = orientation === "landscape" ? paperMm[1] : paperMm[0];
   const sheetHeight = orientation === "landscape" ? paperMm[0] : paperMm[1];
+  const printPageSize = paperSize === "Postcard"
+    ? (orientation === "landscape" ? "152mm 102mm" : "102mm 152mm")
+    : `${printPaperSize} ${orientation}`;
   const previewScale = Math.min(440, sheetWidth * 2.1) / sheetWidth;
   const printScale = (96 / 25.4) / previewScale;
-  const writingWidth = Math.max(140, (sheetWidth - sideMargin * 2 - 12) * previewScale);
-  const linesPerPage = Math.max(6, Math.floor(((sheetHeight - topMargin * 2) * previewScale) / lineHeight));
+  const extraRightMargin = background ? 15 : 12;
+  const writingWidth = Math.max(140, (sheetWidth - leftMargin - rightMargin - extraRightMargin) * previewScale);
+  const linesPerPage = Math.max(6, Math.floor(((sheetHeight - topMargin - bottomMargin) * previewScale) / lineHeight));
   const headingLines = useMemo(() => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     if (!context) return 1;
-    context.font = `600 ${fontSize + 3}px ${selectedFamily}`;
-    const maxWidth = Math.max(140, Math.min(440, sheetWidth * 2.1) * (sheetWidth - sideMargin * 2 - 12) / sheetWidth);
+    context.font = `600 ${fontSize + 3}px ${fontMetricsRevision > 0 ? selectedFamily : "cursive"}`;
+    const maxWidth = writingWidth;
     const words = (title || "Мій конспект").split(/\s+/);
     let rows = 1;
     let line = "";
@@ -456,11 +521,11 @@ function App() {
       } else line = candidate;
     }
     return rows;
-  }, [title, selectedFamily, fontSize, sheetWidth, sideMargin, fontMetricsRevision]);
+  }, [title, selectedFamily, fontSize, writingWidth, fontMetricsRevision]);
   const pageWordCapacity = Math.max(50, Math.round((linesPerPage - headingLines) * writingWidth / (fontSize * 2.65)));
   const targetNoteWords = Math.min(900, Math.max(420, Math.round(pageWordCapacity * 2.8)));
   const pages = useMemo(
-    () => paginateText(text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines),
+    () => paginateText(text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines, fontMetricsRevision > 0),
     [text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines, fontMetricsRevision]
   );
   const pageCount = pages.length;
@@ -468,7 +533,7 @@ function App() {
   const shownPageLineHeight = lineHeightForPage(
     pages[shownPage]?.length || 0,
     shownPage === 0 ? headingLines : 0,
-    (sheetHeight - topMargin * 2) * previewScale,
+    (sheetHeight - topMargin - bottomMargin) * previewScale,
     lineHeight,
     Boolean(text.trim())
   );
@@ -497,10 +562,39 @@ function App() {
 
   function uploadBackground(event) {
     const file = event.target.files?.[0];
-    if (file) {
-      if (background.startsWith("blob:")) URL.revokeObjectURL(background);
-      setBackground(URL.createObjectURL(file));
-    }
+    if (!file) return;
+    const sourceUrl = URL.createObjectURL(file);
+    const image = new window.Image();
+    event.currentTarget.value = "";
+    image.onload = () => {
+      const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.naturalWidth * scale);
+      canvas.height = Math.round(image.naturalHeight * scale);
+      const context = canvas.getContext("2d");
+      if (!context) {
+        URL.revokeObjectURL(sourceUrl);
+        window.alert("Не вдалося підготувати це зображення.");
+        return;
+      }
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const optimized = canvas.toDataURL("image/jpeg", 0.88);
+      URL.revokeObjectURL(sourceUrl);
+      try {
+        localStorage.setItem("notecraft-background-upload", optimized);
+        if (background.startsWith("blob:")) URL.revokeObjectURL(background);
+        setBackground(optimized);
+      } catch {
+        window.alert("Зображення завелике для збереження. Спробуй менше фото.");
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(sourceUrl);
+      window.alert("Не вдалося відкрити це зображення.");
+    };
+    image.src = sourceUrl;
   }
 
   async function exportPng() {
@@ -522,26 +616,37 @@ function App() {
     const pageLineHeight = lineHeightForPage(
       sourceLines.length,
       shownPage === 0 ? headingLines : 0,
-      (pageH - topMargin * 2) * scale,
+      (pageH - topMargin - bottomMargin) * previewScale,
       lineHeight,
       Boolean(text.trim())
     );
-    const marginOnLeft = !background && shownPage % 2 === 1;
-    const marginX = canvas.width * ((sideMargin + (marginOnLeft ? 12 : 0)) / pageW);
+    const pageBackground = pageBackgroundFor(background, shownPage);
+    const marginOnLeft = pageBackground.side === "left";
+    const paddingLeftMm = leftMargin + (marginOnLeft ? 12 : 0);
+    const paddingRightMm = rightMargin + (marginOnLeft ? 0 : background ? 15 : 12);
+    const marginX = canvas.width * (paddingLeftMm / pageW);
     const marginTopPx = canvas.height * (topMargin / pageH);
     const rowGap = pageLineHeight * pageScale;
     const firstTextBaseline = marginTopPx + rowGap * (shownPage === 0 ? headingLines + 0.75 : 0.75);
-    const maxContentWidth = (pageW - sideMargin * 2 - 12) * scale;
+    const maxContentWidth = (pageW - paddingLeftMm - paddingRightMm) * scale;
 
     if (background) {
       const image = new window.Image();
-      image.src = background;
+      image.src = pageBackground.source;
       await new Promise((resolve) => { image.onload = resolve; image.onerror = resolve; });
       if (image.complete && image.naturalWidth) {
         const ratio = Math.max(canvas.width / image.width, canvas.height / image.height);
         const w = image.width * ratio;
         const h = image.height * ratio;
-        ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        const x = (canvas.width - w) / 2;
+        const y = (canvas.height - h) / 2;
+        if (pageBackground.flip) {
+          ctx.save();
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(image, x, y, w, h);
+          ctx.restore();
+        } else ctx.drawImage(image, x, y, w, h);
       }
     } else {
       const paperColors = { cream: "#fffaf0", "blue-paper": "#f5fbff" };
@@ -592,7 +697,16 @@ function App() {
     const maxWidth = maxContentWidth;
     for (let lineIndex = 0; lineIndex < sourceLines.length; lineIndex += 1) {
       const sourceLine = sourceLines[lineIndex];
-      if (sourceLine) ctx.fillText(sourceLine, marginX, y, maxWidth);
+      if (sourceLine) {
+        const words = sourceLine.trim().split(/\s+/).filter(Boolean);
+        const isFinalLine = lineIndex === sourceLines.length - 1;
+        const gap = isFinalLine || words.length < 2 ? 0 : lineWordGap(sourceLine, selectedFamily, Math.round(fontSize * pageScale), maxWidth);
+        let x = marginX;
+        for (const word of words) {
+          ctx.fillText(word, x, y);
+          x += ctx.measureText(word).width + gap;
+        }
+      }
       y += rowGap;
     }
     ctx.fillStyle = "#9ca9a1";
@@ -869,7 +983,9 @@ function App() {
           <FontCreator glyphs={glyphs} setGlyphs={setGlyphs} onBack={openEditor} onApply={useCreatedFont} />
         ) : (
           <div className="editor-page">
-            <style>{`@page { size: ${paperSize === "Letter" ? "letter" : paperSize} ${orientation}; margin: 0; } @media print { html, body, #root, .app, .main-content, .editor-page, .editor-layout, .preview-section, .notebook-stage { width: ${sheetWidth}mm !important; } .notebook-paper { width: ${sheetWidth}mm !important; height: ${sheetHeight}mm !important; min-height: ${sheetHeight}mm !important; padding: ${topMargin}mm ${sideMargin + 12}mm ${topMargin}mm ${sideMargin}mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .notebook-paper.paper-margin-left { padding-right: ${sideMargin}mm !important; padding-left: ${sideMargin + 12}mm !important; } .paper-margin { left: auto !important; right: 12mm !important; } .paper-margin-left .paper-margin { left: 12mm !important; right: auto !important; } .handwriting-text { font-size: ${fontSize * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-content h2 { font-size: ${(fontSize + 3) * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-lined { background-size: 100% var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-grid { background-size: var(--print-line-height) var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-dots { background-size: ${lineHeight * 1.1 * printScale}px ${lineHeight * 1.1 * printScale}px !important; } }`}</style>
+            <style>{`@page { size: ${printPageSize}; margin: 0; } @media print { html, body, #root, .app, .main-content, .editor-page, .editor-layout, .preview-section, .notebook-stage { width: ${sheetWidth}mm !important; } .notebook-paper { width: ${sheetWidth}mm !important; height: ${sheetHeight}mm !important; min-height: ${sheetHeight}mm !important; padding: ${topMargin}mm ${sideMargin + 12}mm ${topMargin}mm ${sideMargin}mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .notebook-paper.paper-margin-left { padding-right: ${sideMargin}mm !important; padding-left: ${sideMargin + 12}mm !important; } .paper-margin { left: auto !important; right: 12mm !important; } .paper-margin-left .paper-margin { left: 12mm !important; right: auto !important; } .handwriting-text { font-size: ${fontSize * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-content h2 { font-size: ${(fontSize + 3) * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-lined { background-size: 100% var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-grid { background-size: var(--print-line-height) var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-dots { background-size: ${lineHeight * 1.1 * printScale}px ${lineHeight * 1.1 * printScale}px !important; } }`}</style>
+            <style>{`@media print { .notebook-paper { padding: var(--paper-padding-top) var(--paper-padding-right) var(--paper-padding-bottom) var(--paper-padding-left) !important; } .notebook-paper.paper-margin-left { padding: var(--paper-padding-top) var(--paper-padding-right) var(--paper-padding-bottom) var(--paper-padding-left) !important; } .paper-college, .paper-wide-lined, .paper-cream, .paper-blue-paper { background-size: 100% var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } }`}</style>
+            <style>{`@page { size: ${printPaperSize} ${orientation}; margin: 0; }`}</style>
             <div className="editor-heading">
               <button className="back-button" onClick={goHome}>
                 <ArrowLeft size={17} />
@@ -898,7 +1014,12 @@ function App() {
 
             <div className="editor-layout">
               <section className="editor-controls">
-                <div className="control-section">
+                <nav className="editor-settings-nav" aria-label="Розділи налаштувань">
+                  {[['settings-basic', 'Основне'], ['settings-font', 'Почерк'], ['settings-paper', 'Фон'], ['settings-layout', 'Поля'], ['settings-content', 'Вміст'], ['settings-ink', 'Колір']].map(([target, label]) => (
+                    <button key={target} type="button" onClick={() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" })}>{label}</button>
+                  ))}
+                </nav>
+                <div className="control-section" id="settings-basic">
                   <label>
                     <Type size={16} />
                     НАЗВА КОНСПЕКТУ
@@ -912,7 +1033,7 @@ function App() {
                   />
                 </div>
 
-                <div className="control-section">
+                <div className="control-section" id="settings-font">
                   <label>
                     <PenTool size={16} />
                     ШРИФТ І ПОЧЕРК
@@ -939,7 +1060,7 @@ function App() {
                   <small className="control-hint">Підтримуються TTF, OTF і WOFF.</small>
                 </div>
 
-                <div className="control-section">
+                <div className="control-section" id="settings-paper">
                   <label><Image size={16} /> ПАПІР І ФОРМАТ</label>
                   <div className="background-options" aria-label="Готові фони паперу">
                     {backgroundPresets.map((preset) => (
@@ -949,6 +1070,7 @@ function App() {
                         className={`background-option ${background === preset.src && paperPattern === preset.pattern ? "selected" : ""}`}
                         onClick={() => {
                           if (background.startsWith("blob:")) URL.revokeObjectURL(background);
+                          localStorage.removeItem("notecraft-background-upload");
                           setBackground(preset.src);
                           setPaperPattern(preset.pattern);
                         }}
@@ -978,10 +1100,10 @@ function App() {
                     <Upload size={15} /> Завантажити власний фон
                     <input type="file" accept="image/*" onChange={uploadBackground} />
                   </label>
-                  {background && !backgroundPresets.some((preset) => preset.src === background) && <button className="clear-background" onClick={() => { if (background.startsWith("blob:")) URL.revokeObjectURL(background); setBackground(""); }}>Прибрати власний фон</button>}
+                  {background && !backgroundPresets.some((preset) => preset.src === background) && <button className="clear-background" onClick={() => { if (background.startsWith("blob:")) URL.revokeObjectURL(background); localStorage.removeItem("notecraft-background-upload"); setBackground(""); }}>Прибрати власний фон</button>}
                 </div>
 
-                <div className="control-section">
+                <div className="control-section" id="settings-layout">
                   <label><Type size={16} /> РОЗМІР І ІНТЕРВАЛ</label>
                   <div className="range-setting">
                     <span>Розмір тексту</span><strong>{fontSize} px</strong>
@@ -993,16 +1115,24 @@ function App() {
                     <small className="control-hint">На неповній сторінці рядки автоматично розподіляються донизу.</small>
                   </div>
                   <div className="range-setting">
-                    <span>Бокові поля</span><strong>{sideMargin} мм</strong>
-                    <input type="range" min="8" max="28" value={sideMargin} onChange={(e) => setSideMargin(Number(e.target.value))} />
+                    <span>Ліве поле</span><strong>{leftMargin} мм</strong>
+                    <input type="range" min="6" max="40" value={leftMargin} onChange={(e) => setLeftMargin(Number(e.target.value))} />
                   </div>
                   <div className="range-setting">
-                    <span>Верхнє та нижнє поля</span><strong>{topMargin} мм</strong>
-                    <input type="range" min="8" max="32" value={topMargin} onChange={(e) => setTopMargin(Number(e.target.value))} />
+                    <span>Праве поле</span><strong>{rightMargin} мм</strong>
+                    <input type="range" min="6" max="40" value={rightMargin} onChange={(e) => setRightMargin(Number(e.target.value))} />
+                  </div>
+                  <div className="range-setting">
+                    <span>Верхнє поле</span><strong>{topMargin} мм</strong>
+                    <input type="range" min="6" max="40" value={topMargin} onChange={(e) => setTopMargin(Number(e.target.value))} />
+                  </div>
+                  <div className="range-setting">
+                    <span>Нижнє поле</span><strong>{bottomMargin} мм</strong>
+                    <input type="range" min="6" max="40" value={bottomMargin} onChange={(e) => setBottomMargin(Number(e.target.value))} />
                   </div>
                 </div>
 
-                <div className="control-section">
+                <div className="control-section" id="settings-content">
                   <label><AlignLeft size={16} /> ДОДАТИ ВМІСТ</label>
                   <div className="insert-options">
                     <button onClick={() => setText((value) => `${value}${value ? "\n" : ""}Заголовок\n`)}>Заголовок</button>
@@ -1012,7 +1142,7 @@ function App() {
                   </div>
                 </div>
 
-                <div className="control-section">
+                <div className="control-section" id="settings-ink">
                   <label>
                     <Palette size={16} />
                     КОЛІР РУЧКИ
@@ -1076,22 +1206,31 @@ function App() {
                     const pageLineHeight = lineHeightForPage(
                       pageLines.length,
                       pageHeadingLines,
-                      (sheetHeight - topMargin * 2) * previewScale,
+                      (sheetHeight - topMargin - bottomMargin) * previewScale,
                       lineHeight,
                       Boolean(text.trim())
                     );
-                    const marginOnLeft = !background && index % 2 === 1;
+                    const pageBackground = pageBackgroundFor(background, index);
+                    const marginOnLeft = pageBackground.side === "left";
+                    const paddingLeftMm = leftMargin + (marginOnLeft ? 12 : 0);
+                    const paddingRightMm = rightMargin + (marginOnLeft ? 0 : background ? 15 : 12);
                     return (
                       <div
-                        className={`notebook-paper paper-${paperPattern} paper-margin-${marginOnLeft ? "left" : "right"}`}
+                        className={`notebook-paper paper-${paperPattern} paper-margin-${marginOnLeft ? "left" : "right"}${background ? ` photo-background${pageBackground.flip ? " photo-background-flipped" : ""}` : ""}`}
                         key={index}
                         style={{
                           aspectRatio: `${sheetWidth} / ${sheetHeight}`,
-                          padding: `${topMargin * previewScale}px ${(sideMargin + (marginOnLeft ? 0 : 12)) * previewScale}px ${topMargin * previewScale}px ${(sideMargin + (marginOnLeft ? 12 : 0)) * previewScale}px`,
-                          backgroundSize: background ? "cover" : paperPattern === "lined" ? `100% ${pageLineHeight}px` : paperPattern === "grid" ? `${pageLineHeight}px ${pageLineHeight}px` : undefined,
-                          backgroundPosition: background ? "center" : `0 ${topMargin * previewScale + (pageHeadingLines + 0.75) * pageLineHeight}px`,
-                          backgroundImage: background ? `url("${background}")` : paperPattern === "lined" ? `repeating-linear-gradient(to bottom, transparent 0px, transparent ${pageLineHeight - 1}px, #a9d6ee ${pageLineHeight}px)` : undefined,
+                          padding: `${topMargin * previewScale}px ${paddingRightMm * previewScale}px ${bottomMargin * previewScale}px ${paddingLeftMm * previewScale}px`,
+                          backgroundSize: background ? undefined : paperPattern === "lined" ? `100% ${pageLineHeight}px` : paperPattern === "grid" ? `${pageLineHeight}px ${pageLineHeight}px` : undefined,
+                          backgroundPosition: background ? undefined : `0 ${topMargin * previewScale + (pageHeadingLines + 0.75) * pageLineHeight}px`,
+                          backgroundImage: background ? undefined : paperPattern === "lined" ? `repeating-linear-gradient(to bottom, transparent 0px, transparent ${pageLineHeight - 1}px, #a9d6ee ${pageLineHeight}px)` : undefined,
+                          "--paper-photo": background ? `url("${pageBackground.source}")` : undefined,
+                          "--paper-photo-flip": pageBackground.flip ? -1 : 1,
                           "--paper-rule": `${pageLineHeight}px`,
+                          "--paper-padding-top": `${topMargin}mm`,
+                          "--paper-padding-left": `${paddingLeftMm}mm`,
+                          "--paper-padding-right": `${paddingRightMm}mm`,
+                          "--paper-padding-bottom": `${bottomMargin}mm`,
                           "--print-line-offset": `${(pageHeadingLines + 0.75) * pageLineHeight * printScale}px`,
                           "--print-line-height": `${pageLineHeight * printScale}px`,
                         }}
@@ -1106,7 +1245,7 @@ function App() {
                           ) : null}
 
                           <div
-                            className="handwriting-text"
+                            className={`handwriting-text ${background ? "photo-paper-text" : ""}`}
                             style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize}px`, lineHeight: `${pageLineHeight}px` }}
                           >
                             {text ? pageLines.map((line, lineIndex) => (
@@ -1114,7 +1253,9 @@ function App() {
                                 className={`handwriting-line ${index === pages.length - 1 && lineIndex === pageLines.length - 1 ? "last-line" : ""}`}
                                 key={`${index}-${lineIndex}`}
                               >
-                                {line}
+                                {line.trim().split(/\s+/).filter(Boolean).map((word, wordIndex, words) => (
+                                  <span key={`${word}-${wordIndex}`} style={{ marginRight: wordIndex < words.length - 1 && !(index === pages.length - 1 && lineIndex === pageLines.length - 1) ? `${lineWordGap(line, selectedFamily, fontSize, writingWidth)}px` : 0 }}>{word}</span>
+                                ))}
                               </div>
                             )) : "Тут з'являтиметься твій текст..."}
                           </div>
