@@ -109,18 +109,33 @@ const fontCharacters = Array.from(
 
 let handwritingMeasureContext = null;
 
+
 function lineWordGap(line, fontFamily, fontSize, maxWidth) {
   const words = line.trim().split(/\s+/).filter(Boolean);
   if (words.length < 2) return 0;
+
   if (!handwritingMeasureContext) {
     handwritingMeasureContext = document.createElement("canvas").getContext("2d");
   }
-  if (!handwritingMeasureContext) return 0;
-  handwritingMeasureContext.font = `${fontSize}px ${fontFamily}`;
-  const wordsWidth = words.reduce((sum, word) => sum + handwritingMeasureContext.measureText(word).width, 0);
-  return Math.max(0, (maxWidth - wordsWidth) / (words.length - 1));
-}
 
+  if (!handwritingMeasureContext) return fontSize * 0.3;
+
+  handwritingMeasureContext.font = `${fontSize}px ${fontFamily}`;
+
+  const wordsWidth = words.reduce(
+    (sum, word) => sum + handwritingMeasureContext.measureText(word).width,
+    0
+  );
+
+  const naturalGap = handwritingMeasureContext.measureText(" ").width;
+  const availableGap = (maxWidth - wordsWidth) / (words.length - 1);
+  const maximumGap = fontSize * 0.65;
+
+  return Math.min(
+    maximumGap,
+    Math.max(naturalGap, availableGap)
+  );
+}
 
 function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage, headingLines, fontReady) {
   const canvas = document.createElement("canvas");
