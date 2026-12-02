@@ -1,38 +1,16 @@
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BookOpen, FileText, PenTool, Palette, FolderOpen,
-  Settings, Plus, Search, Bell, ArrowUpRight, Clock3,
-  Sparkles, ChevronRight, NotebookPen, ArrowLeft,
-  Download, Type, AlignLeft, Upload, Image, ChevronLeft
+  Settings, Search, Bell, ChevronRight, NotebookPen
 } from "lucide-react";
-import { addGlyph, circleContour, createFont, exportFontAsync, glyphNameFor, strokeToOutline } from "fontsketch";
+import FontCreator from "./components/FontCreator";
+import HomePage from "./components/HomePage";
+import EditorPage from "./components/editor/EditorPage";
+import { useNoteLibrary } from "./hooks/useNoteLibrary";
+import { noteTemplates } from "./data/templates";
 
 import "./App.css";
-
-const notes = [
-  {
-    title: "Історія України",
-    subject: "Історія",
-    date: "28 листопада 2026",
-    color: "blue",
-    pages: 5
-  },
-  {
-    title: "Основи програмування",
-    subject: "Програмування",
-    date: "26 листопада 2026",
-    color: "green",
-    pages: 8
-  },
-  {
-    title: "Об'єктно-орієнтоване програмування",
-    subject: "C++",
-    date: "24 листопада 2026",
-    color: "pink",
-    pages: 6
-  }
-];
 
 const handwritingStyles = [
   { name: "Marck Script", label: "Як у зразку", family: "'Marck Script', 'Segoe Print', 'Comic Sans MS', cursive" },
@@ -98,178 +76,29 @@ function pageBackgroundFor(background, pageIndex) {
   return { source: background, side, flip: currentSide ? currentSide !== side : pageIndex % 2 === 1 };
 }
 
-const fontCharacters = Array.from(
-  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZабвгґдеєжзиіїйклмнопрстуфхцчшщьюяАБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯ0123456789.,!?;:-()'’"
-);
-
 let handwritingMeasureContext = null;
+
 
 function lineWordGap(line, fontFamily, fontSize, maxWidth) {
   const words = line.trim().split(/\s+/).filter(Boolean);
   if (words.length < 2) return 0;
+
   if (!handwritingMeasureContext) {
     handwritingMeasureContext = document.createElement("canvas").getContext("2d");
   }
-  if (!handwritingMeasureContext) return 0;
+
+  if (!handwritingMeasureContext) return fontSize * 0.3;
+
   handwritingMeasureContext.font = `${fontSize}px ${fontFamily}`;
-  const wordsWidth = words.reduce((sum, word) => sum + handwritingMeasureContext.measureText(word).width, 0);
-  return Math.max(0, (maxWidth - wordsWidth) / (words.length - 1));
-}
 
-function FontCreator({ glyphs, setGlyphs, onBack, onApply }) {
-  const [active, setActive] = useState("а");
-  const [strokes, setStrokes] = useState(glyphs["а"] || []);
-  const [strokeWidth, setStrokeWidth] = useState(65);
-  const [fontName, setFontName] = useState("Мій почерк");
-  const [working, setWorking] = useState(false);
-  const canvasRef = useRef(null);
-  const currentStroke = useRef(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = strokeWidth;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (const stroke of strokes) {
-      if (!stroke.length) continue;
-      ctx.beginPath();
-      ctx.moveTo(stroke[0].x * canvas.width / 100, stroke[0].y * canvas.height / 120);
-      for (const point of stroke.slice(1)) ctx.lineTo(point.x * canvas.width / 100, point.y * canvas.height / 120);
-      if (stroke.length === 1) ctx.lineTo(stroke[0].x * canvas.width / 100 + 1, stroke[0].y * canvas.height / 120 + 1);
-      ctx.stroke();
-    }
-  }, [strokes, strokeWidth]);
-
-  function pointFromEvent(event) {
-    const rect = canvasRef.current.getBoundingClientRect();
-    return {
-      x: Math.max(0, Math.min(100, ((event.clientX - rect.left) / rect.width) * 100)),
-      y: Math.max(0, Math.min(120, ((event.clientY - rect.top) / rect.height) * 120)),
-    };
-  }
-
-  function startStroke(event) {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    currentStroke.current = [pointFromEvent(event)];
-    const ctx = canvasRef.current.getContext("2d");
-    const point = pointFromEvent(event);
-    ctx.beginPath();
-    ctx.moveTo(point.x * canvasRef.current.width / 100, point.y * canvasRef.current.height / 120);
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = strokeWidth;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-  }
-
-  function moveStroke(event) {
-    if (!currentStroke.current) return;
-    const point = pointFromEvent(event);
-    currentStroke.current.push(point);
-    const ctx = canvasRef.current.getContext("2d");
-    ctx.lineTo(point.x * canvasRef.current.width / 100, point.y * canvasRef.current.height / 120);
-    ctx.stroke();
-  }
-
-  function finishStroke() {
-    if (!currentStroke.current) return;
-    const stroke = currentStroke.current;
-    currentStroke.current = null;
-    const next = [...strokes, stroke];
-    setStrokes(next);
-    setGlyphs((all) => ({ ...all, [active]: next }));
-  }
-
-  function clearGlyph() {
-    setStrokes([]);
-    setGlyphs((all) => { const next = { ...all }; delete next[active]; return next; });
-  }
-
-  function undoStroke() {
-    const next = strokes.slice(0, -1);
-    setStrokes(next);
-    setGlyphs((all) => next.length ? { ...all, [active]: next } : Object.fromEntries(Object.entries(all).filter(([key]) => key !== active)));
-  }
-
-  function selectGlyph(character) {
-    setActive(character);
-    setStrokes(glyphs[character] || []);
-  }
-
-  async function buildFont() {
-    setWorking(true);
-    try {
-      const cleanName = fontName.trim() || "Мій почерк";
-      const font = createFont({ family: cleanName, designer: "NoteCraft user", license: "User created" });
-      let addedGlyphs = 0;
-      for (const [character, characterStrokes] of Object.entries(glyphs)) {
-        const contours = characterStrokes.flatMap((stroke) => {
-          const points = stroke.map((point) => ({ x: point.x * 9, y: (94 - point.y) * 9 }));
-          return points.length > 1
-            ? strokeToOutline(points, strokeWidth, { smoothing: 0.5 })
-            : points.length === 1 ? [circleContour(points[0].x, points[0].y, strokeWidth / 2)] : [];
-        });
-        if (!contours.length) continue;
-        addGlyph(font, {
-          name: glyphNameFor(character),
-          unicodes: [character.codePointAt(0)],
-          advanceWidth: 900,
-          contours,
-        });
-        addedGlyphs += 1;
-      }
-      if (!addedGlyphs) throw new Error("Спочатку намалюй хоча б одну літеру.");
-      const bytes = await exportFontAsync(font, { format: "ttf", hinting: "auto" });
-      const blob = new Blob([bytes], { type: "font/ttf" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${cleanName.replace(/[^\p{L}\p{N}-]+/gu, "-")}.ttf`;
-      link.click();
-      const family = `NoteCraft-${Date.now()}`;
-      const face = await new FontFace(family, `url(${url})`).load();
-      document.fonts.add(face);
-      onApply(family);
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    } catch (error) {
-      window.alert(error.message || "Не вдалося зібрати шрифт.");
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  const drawnCount = Object.values(glyphs).filter((items) => items?.length).length;
-  return (
-    <section className="font-creator-page">
-      <header className="font-creator-header">
-        <button className="back-button" onClick={onBack}><ArrowLeft size={17} /> До редактора</button>
-        <div><span className="eyebrow">FONT PAINTER</span><h1>Створи свій почерк</h1></div>
-        <span className="font-progress">{drawnCount} / {fontCharacters.length} літер</span>
-      </header>
-      <p className="font-creator-intro">Обери символ і намалюй його мишкою, стилусом або пальцем. Шрифт збирається на цьому пристрої.</p>
-      <div className="font-creator-layout">
-        <aside className="glyph-picker" aria-label="Алфавіт">
-          {fontCharacters.map((character) => (
-            <button key={character} className={active === character ? "selected" : glyphs[character]?.length ? "drawn" : ""} onClick={() => selectGlyph(character)}>{character}</button>
-          ))}
-        </aside>
-        <div className="glyph-workbench">
-          <div className="glyph-toolbar"><span>Малюємо: <strong>{active}</strong></span><label>Товщина <input type="range" min="24" max="110" value={strokeWidth} onChange={(event) => setStrokeWidth(Number(event.target.value))} /></label></div>
-          <div className="glyph-canvas-wrap">
-            <span className="glyph-guide glyph-cap">Висота великої</span>
-            <canvas ref={canvasRef} width="700" height="840" onPointerDown={startStroke} onPointerMove={moveStroke} onPointerUp={finishStroke} onPointerCancel={finishStroke} aria-label={`Полотно малювання літери ${active}`} />
-            <span className="glyph-guide glyph-base">Базова лінія</span>
-          </div>
-          <div className="glyph-actions"><button onClick={undoStroke} disabled={!strokes.length}>Скасувати риску</button><button onClick={clearGlyph}>Очистити</button></div>
-          <div className="font-build-row"><input value={fontName} onChange={(event) => setFontName(event.target.value)} aria-label="Назва шрифту" placeholder="Назва шрифту" /><button className="export-button" onClick={buildFont} disabled={working || drawnCount === 0}>{working ? "Створюю…" : "Завантажити TTF і застосувати"}</button></div>
-          <small className="control-hint">Намалюй потрібні літери. Недомальовані символи в документі відобразяться звичайним шрифтом.</small>
-        </div>
-      </div>
-    </section>
+  const wordsWidth = words.reduce(
+    (sum, word) => sum + handwritingMeasureContext.measureText(word).width,
+    0
   );
+
+  const naturalGap = handwritingMeasureContext.measureText(" ").width;
+  const availableGap = (maxWidth - wordsWidth) / (words.length - 1);
+  return Math.max(naturalGap, availableGap);
 }
 
 function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, linesPerPage, headingLines, fontReady) {
@@ -291,28 +120,33 @@ function paginateText(content, fontFamily, fontSize, lineHeight, maxWidth, lines
     }
   };
 
-  const flowingText = content.replace(/\s*\n+\s*/g, " ").trim();
-  let line = "";
-  for (const word of flowingText.split(/\s+/).filter(Boolean)) {
-    // Split exceptionally long words so they cannot overflow the paper.
-    let remaining = word;
-    while (remaining && context.measureText(remaining).width > maxWidth) {
-      let splitAt = 1;
-      while (splitAt < remaining.length && context.measureText(remaining.slice(0, splitAt + 1)).width <= maxWidth) splitAt += 1;
-      const chunk = remaining.slice(0, splitAt);
-      if (line) { pushLine(line); line = ""; }
-      pushLine(chunk);
-      remaining = remaining.slice(splitAt);
+  const paragraphs = content.replace(/\r/g, "").split("\n");
+  for (const paragraph of paragraphs) {
+    if (!paragraph.trim()) {
+      if (lines.length) pushLine("");
+      continue;
     }
-    const next = line ? `${line} ${remaining}` : remaining;
-    if (line && context.measureText(next).width > maxWidth) {
-      pushLine(line);
-      line = remaining;
-    } else {
-      line = next;
+    let line = "";
+    for (const word of paragraph.trim().split(/\s+/)) {
+      let remaining = word;
+      while (remaining && context.measureText(remaining).width > maxWidth) {
+        let splitAt = 1;
+        while (splitAt < remaining.length && context.measureText(remaining.slice(0, splitAt + 1)).width <= maxWidth) splitAt += 1;
+        const chunk = remaining.slice(0, splitAt);
+        if (line) { pushLine(line); line = ""; }
+        pushLine(chunk);
+        remaining = remaining.slice(splitAt);
+      }
+      const next = line ? `${line} ${remaining}` : remaining;
+      if (line && context.measureText(next).width > maxWidth) {
+        pushLine(line);
+        line = remaining;
+      } else {
+        line = next;
+      }
     }
+    if (line) pushLine(line);
   }
-  if (line) pushLine(line);
 
   if (lines.length || pages.length === 0) pages.push(lines);
   return pages;
@@ -325,6 +159,7 @@ function lineHeightForPage(lineCount, headingCount, availableHeight, preferredHe
 }
 
 function App() {
+  const { notes, ready: notesReady, saveNote, deleteNote } = useNoteLibrary();
   const [savedDraft] = useState(() => {
     let draft = {};
     try { draft = JSON.parse(localStorage.getItem("notecraft-draft") || "{}"); }
@@ -344,6 +179,8 @@ function App() {
     catch { return {}; }
   });
   const [page, setPage] = useState("home");
+  const [activeNoteId, setActiveNoteId] = useState(null);
+  const [saveStatus, setSaveStatus] = useState("Сохранено локально");
   const [theme, setTheme] = useState(savedDraft.theme || "light");
   const [glyphs, setGlyphs] = useState(savedGlyphs);
   const [showAiDialog, setShowAiDialog] = useState(false);
@@ -375,12 +212,14 @@ function App() {
   const [previewPage, setPreviewPage] = useState(0);
 
   useEffect(() => {
-    localStorage.setItem("notecraft-draft", JSON.stringify({
-      text, title, font, ink, paperPattern, paperSize, orientation,
-      fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme,
-      background: background.startsWith("/backgrounds/") ? background : background.startsWith("data:image/") ? "uploaded" : "",
-    }));
-  }, [text, title, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme, background]);
+    if (!notesReady || notes.length || !(savedDraft.text || savedDraft.title)) return;
+    const id = `legacy-${Date.now()}`;
+    saveNote({ id, title: savedDraft.title || "Мій новий конспект", text: savedDraft.text || "", ...savedDraft });
+  }, [notesReady, notes.length, savedDraft, saveNote]);
+
+  useEffect(() => {
+    if (activeNoteId) localStorage.setItem("notecraft-active-note", activeNoteId);
+  }, [activeNoteId]);
 
   useEffect(() => {
     localStorage.setItem("notecraft-font-glyphs", JSON.stringify(glyphs));
@@ -441,6 +280,7 @@ function App() {
       ];
       const generated = await askAi(messages);
       if (!generated) throw new Error("Модель повернула порожню відповідь.");
+      setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
       setTitle(`Конспект: ${aiTopic.trim()}`);
       setText(generated.replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim());
       setPage("editor");
@@ -529,6 +369,21 @@ function App() {
     [text, selectedFamily, fontSize, lineHeight, writingWidth, linesPerPage, headingLines, fontMetricsRevision]
   );
   const pageCount = pages.length;
+  useEffect(() => {
+    if (!notesReady || page !== "editor" || !activeNoteId) return undefined;
+    const timer = window.setTimeout(async () => {
+      setSaveStatus("Зберігаю…");
+      const record = await saveNote({
+        id: activeNoteId, title, text, font, ink, paperPattern, paperSize, orientation,
+        fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin,
+        theme, background: background.startsWith("/backgrounds/") || background.startsWith("data:image/") ? background : "",
+        customFont, pages: pageCount,
+      });
+      setSaveStatus(record ? "Збережено" : "Не вдалося зберегти");
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [notesReady, page, activeNoteId, title, text, font, ink, paperPattern, paperSize, orientation, fontSize, lineHeight, leftMargin, rightMargin, topMargin, bottomMargin, theme, background, customFont, pageCount, saveNote]);
+
   const shownPage = Math.min(previewPage, pageCount - 1);
   const shownPageLineHeight = lineHeightForPage(
     pages[shownPage]?.length || 0,
@@ -728,6 +583,93 @@ function App() {
     setPage("editor");
   }
 
+  function createNote() {
+    setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
+    setTitle("Мій новий конспект");
+    setText("");
+    setFont("Marck Script");
+    setInk("#1932aa");
+    setPreviewPage(0);
+    setPage("editor");
+  }
+
+  function openTemplate(templateId) {
+    const template = noteTemplates.find((item) => item.id === templateId);
+    if (!template) return createNote();
+    setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
+    setTitle(template.title);
+    setText(template.text);
+    setPreviewPage(0);
+    setPage("editor");
+  }
+
+  function openNote(note) {
+    saveNote({ ...note, lastOpenedAt: Date.now() });
+    setActiveNoteId(note.id);
+    setTitle(note.title || "Мій конспект");
+    setText(note.text || "");
+    setFont(note.font || "Marck Script");
+    setInk(note.ink || "#1932aa");
+    setPaperPattern(note.paperPattern || "lined");
+    setPaperSize(note.paperSize || "A4");
+    setOrientation(note.orientation || "portrait");
+    setFontSize(note.fontSize || 20);
+    setLineHeight(note.lineHeight || 22);
+    setLeftMargin(note.leftMargin ?? 14);
+    setRightMargin(note.rightMargin ?? 14);
+    setTopMargin(note.topMargin ?? 17);
+    setBottomMargin(note.bottomMargin ?? 17);
+    setTheme(note.theme || "light");
+    setBackground(note.background || "");
+    setCustomFont(note.customFont || "");
+    setPreviewPage(0);
+    setPage("editor");
+  }
+
+  function duplicateNote(note) {
+    const id = `note-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
+    saveNote({ ...note, id, title: `${note.title || "Мій конспект"} — копія`, createdAt: Date.now() });
+  }
+
+  function renameNote(note) {
+    const nextTitle = window.prompt("Нова назва конспекту", note.title || "Мій конспект");
+    if (nextTitle?.trim()) saveNote({ ...note, title: nextTitle.trim() });
+  }
+
+  function downloadNote(note) {
+    const blob = new Blob([`${note.title || "Мій конспект"}\n\n${note.text || ""}`], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${(note.title || "notecraft").replace(/[\\/:*?"<>|]/g, "-")}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importDocument(file) {
+    if (!file) return;
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (!(["txt", "md", "html", "htm"].includes(extension))) {
+      window.alert("Поки доступний імпорт TXT, MD та HTML. Для PDF і DOCX потрібен окремий модуль обробки.");
+      return;
+    }
+    try {
+      let content = await file.text();
+      if (["html", "htm"].includes(extension)) {
+        const documentContent = new DOMParser().parseFromString(content, "text/html");
+        content = documentContent.body.innerText || documentContent.body.textContent || "";
+      }
+      const cleanTitle = file.name.replace(/\.[^.]+$/, "");
+      setActiveNoteId(`note-${globalThis.crypto?.randomUUID?.() || Date.now()}`);
+      setTitle(cleanTitle || "Імпортований конспект");
+      setText(content.trim());
+      setPreviewPage(0);
+      setPage("editor");
+    } catch {
+      window.alert("Не вдалося прочитати файл. Спробуй зберегти його як TXT або MD і імпортувати ще раз.");
+    }
+  }
+
   function goHome() {
     setPage("home");
   }
@@ -741,6 +683,99 @@ function App() {
     link.click();
     URL.revokeObjectURL(url);
   }
+
+    const headerProps = {
+    goHome,
+    downloadText,
+    exportPng,
+    saveStatus,
+    title,
+  };
+
+  const settingsProps = {
+    title,
+    setTitle,
+    handwritingStyles,
+    font,
+    setFont,
+    uploadFont,
+    backgroundPresets,
+    background,
+    setBackground,
+    paperPattern,
+    setPaperPattern,
+    paperDimensions,
+    paperSize,
+    setPaperSize,
+    orientation,
+    setOrientation,
+    uploadBackground,
+    fontSize,
+    setFontSize,
+    lineHeight,
+    setLineHeight,
+    shownPageLineHeight,
+    leftMargin,
+    setLeftMargin,
+    rightMargin,
+    setRightMargin,
+    topMargin,
+    setTopMargin,
+    bottomMargin,
+    setBottomMargin,
+    setText,
+    ink,
+    setInk,
+    wordCount,
+    text,
+    fillCurrentPage,
+    aiLoading,
+    aiError,
+  };
+
+  const previewProps = {
+    pages,
+    headingLines,
+    sheetHeight,
+    topMargin,
+    bottomMargin,
+    previewScale,
+    lineHeight,
+    text,
+    background,
+    pageBackgroundFor,
+    leftMargin,
+    rightMargin,
+    paperPattern,
+    sheetWidth,
+    printScale,
+    selectedFamily,
+    ink,
+    fontSize,
+    title,
+    lineWordGap,
+    writingWidth,
+    font,
+    customFont,
+    paperSize,
+    shownPage,
+    setPreviewPage,
+    pageCount,
+  };
+
+  const printProps = {
+    printPageSize,
+    printPaperSize,
+    sheetWidth,
+    sheetHeight,
+    topMargin,
+    bottomMargin,
+    sideMargin,
+    fontSize,
+    printScale,
+    lineHeight,
+    orientation,
+  };
 
   return (
     <div className={`app theme-${theme}`}>
@@ -798,7 +833,7 @@ function App() {
             </div>
           </div>
         </div>
-      </aside>
+</aside>
 
       <main className="main-content">
         <header className="topbar">
@@ -823,465 +858,48 @@ function App() {
         </header>
 
         {page === "home" ? (
-          <div className="dashboard">
-            <section className="welcome-section">
-              <div>
-                <div className="date-label">
-                  <Clock3 size={14} />
-                  ТВІЙ НАВЧАЛЬНИЙ ПРОСТІР
-                </div>
-
-                <h1>Час створювати<br />щось <span>гарне.</span></h1>
-
-                <p>
-                  Перетворюй навчальні матеріали на красиві
-                  рукописні конспекти.
-                </p>
-              </div>
-
-              <div className="welcome-decoration">
-                <div className="decoration-paper">
-                  <span>dear diary,</span>
-                  <div className="paper-line"></div>
-                  <div className="paper-line short"></div>
-                  <div className="paper-line"></div>
-                  <div className="paper-line medium"></div>
-                  <div className="paper-heart">♡</div>
-                </div>
-                <Sparkles className="sparkle sparkle-one" size={23} />
-                <Sparkles className="sparkle sparkle-two" size={16} />
-              </div>
-            </section>
-
-            <section className="create-section">
-              <div className="section-heading">
-                <div>
-                  <span className="eyebrow">ПОЧНИ ЗАРАЗ</span>
-                  <h2>Новий конспект</h2>
-                </div>
-                <span className="section-number">01 / CREATE</span>
-              </div>
-
-              <div className="create-grid">
-                <button className="create-card primary-card" onClick={openEditor}>
-                  <div className="create-icon">
-                    <Plus size={23} />
-                  </div>
-                  <div>
-                    <h3>Створити конспект</h3>
-                    <p>Почни з чистого аркуша</p>
-                  </div>
-                  <ArrowUpRight className="card-arrow" size={20} />
-                </button>
-
-                <button className="create-card" onClick={openEditor}>
-                  <div className="create-icon">
-                    <FileText size={22} />
-                  </div>
-                  <div>
-                    <h3>Завантажити файл</h3>
-                    <p>PDF, DOCX або фотографія</p>
-                  </div>
-                  <ArrowUpRight className="card-arrow" size={20} />
-                </button>
-
-                <button className="create-card" onClick={() => { setAiError(""); setShowAiDialog(true); }}>
-                  <div className="create-icon">
-                    <Sparkles size={22} />
-                  </div>
-                  <div>
-                    <h3>Генерація за темою</h3>
-                    <p>Дозволь AI підготувати текст</p>
-                  </div>
-                  <ArrowUpRight className="card-arrow" size={20} />
-                </button>
-              </div>
-            </section>
-
-            <section className="notes-section">
-              <div className="section-heading">
-                <div>
-                  <span className="eyebrow">ТВОЯ БІБЛІОТЕКА</span>
-                  <h2>Останні конспекти</h2>
-                </div>
-                <button className="view-all">
-                  Усі конспекти <ArrowUpRight size={16} />
-                </button>
-              </div>
-
-              <div className="notes-grid">
-                {notes.map((note) => (
-                  <article className="note-card" key={note.title}>
-                    <div className={`note-preview ${note.color}`}>
-                      <div className="preview-page">
-                        <div className="preview-title">{note.title}</div>
-                        <div className="preview-line"></div>
-                        <div className="preview-line"></div>
-                        <div className="preview-line short"></div>
-                        <div className="preview-highlight"></div>
-                        <div className="preview-line"></div>
-                        <div className="preview-line short"></div>
-                      </div>
-                      <span className="page-count">{note.pages} стор.</span>
-                    </div>
-
-                    <div className="note-details">
-                      <div>
-                        <span className="note-subject">{note.subject}</span>
-                        <h3>{note.title}</h3>
-                        <p>{note.date}</p>
-                      </div>
-                      <button className="more-button">•••</button>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            {showAiDialog && (
-              <div className="ai-modal-backdrop" onClick={() => setShowAiDialog(false)}>
-                <section className="ai-modal" onClick={(event) => event.stopPropagation()}>
-                  <button className="ai-modal-close" onClick={() => setShowAiDialog(false)} aria-label="Закрити">×</button>
-                  <span className="eyebrow">AI NOTE MAKER</span>
-                  <h2>Конспект за темою</h2>
-                  <p>Модель створить чернетку, яку можна відредагувати та оформити в редакторі.</p>
-                  <label htmlFor="ai-topic">Тема</label>
-                  <textarea id="ai-topic" value={aiTopic} onChange={(event) => setAiTopic(event.target.value)} placeholder="Наприклад: фотосинтез, закони Ньютона, Київська Русь…" />
-                  <label htmlFor="ai-provider">AI-сервис</label>
-                  <select id="ai-provider" value={aiProvider} onChange={(event) => saveAiProvider(event.target.value)}>
-                    <option value="ollama">Ollama на компьютере · без ключа</option>
-                    <option value="groq">Groq API · быстрый бесплатный тариф</option>
-                    <option value="openrouter">OpenRouter API · модели :free</option>
-                  </select>
-                  <label htmlFor="ai-model">{aiProvider === "ollama" ? "Локальная модель" : "ID модели"}</label>
-                  {aiProvider === "ollama" ? (
-                    <select id="ai-model" value={aiModel} onChange={(event) => { setAiModel(event.target.value); localStorage.setItem("notecraft-ai-model", event.target.value); }}>
-                      <option value="qwen2.5:0.5b">Qwen 2.5 · 0.5B (398 MB)</option>
-                      <option value="qwen2.5:1.5b">Qwen 2.5 · 1.5B (986 MB)</option>
-                      <option value="qwen2.5:7b">Qwen 2.5 · 7B (4.7 GB)</option>
-                    </select>
-                  ) : (
-                    <input id="ai-model" value={aiModel} onChange={(event) => { setAiModel(event.target.value); localStorage.setItem("notecraft-ai-model", event.target.value); }} placeholder="ID модели сервиса" />
-                  )}
-                  {aiProvider === "ollama" ? <small>Нужна <a href="https://ollama.com/download" target="_blank" rel="noreferrer">Ollama</a>. Модель должна быть загружена на этот компьютер.</small> : <>
-                    <label htmlFor="ai-api-key">API-ключ</label>
-                    <input id="ai-api-key" type="password" autoComplete="off" value={aiApiKey} onChange={(event) => saveAiKey(event.target.value)} placeholder="Вставь ключ от провайдера" />
-                    <small>Ключ хранится только в текущей сессии браузера. Текст отправляется выбранному AI-сервису. {aiProvider === "groq" ? <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Получить ключ Groq</a> : <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">Получить ключ OpenRouter</a>}</small>
-                  </>}
-                  {aiError && <p className="ai-error">{aiError}</p>}
-                  <button className="export-button ai-generate-button" onClick={generateNotes} disabled={aiLoading || !aiTopic.trim()}>{aiLoading ? "Створюю конспект…" : "Згенерувати конспект"}</button>
-                </section>
-              </div>
-            )}
-
-            <footer className="footer">
-              <span>NOTECRAFT © 2026</span>
-              <span>З думкою про кожну сторінку ♡</span>
-            </footer>
-          </div>
-        ) : page === "font" ? (
-          <FontCreator glyphs={glyphs} setGlyphs={setGlyphs} onBack={openEditor} onApply={useCreatedFont} />
-        ) : (
-          <div className="editor-page">
-            <style>{`@page { size: ${printPageSize}; margin: 0; } @media print { html, body, #root, .app, .main-content, .editor-page, .editor-layout, .preview-section, .notebook-stage { width: ${sheetWidth}mm !important; } .notebook-paper { width: ${sheetWidth}mm !important; height: ${sheetHeight}mm !important; min-height: ${sheetHeight}mm !important; padding: ${topMargin}mm ${sideMargin + 12}mm ${topMargin}mm ${sideMargin}mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } .notebook-paper.paper-margin-left { padding-right: ${sideMargin}mm !important; padding-left: ${sideMargin + 12}mm !important; } .paper-margin { left: auto !important; right: 12mm !important; } .paper-margin-left .paper-margin { left: 12mm !important; right: auto !important; } .handwriting-text { font-size: ${fontSize * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-content h2 { font-size: ${(fontSize + 3) * printScale}px !important; line-height: var(--print-line-height) !important; } .paper-lined { background-size: 100% var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-grid { background-size: var(--print-line-height) var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } .paper-dots { background-size: ${lineHeight * 1.1 * printScale}px ${lineHeight * 1.1 * printScale}px !important; } }`}</style>
-            <style>{`@media print { .notebook-paper { padding: var(--paper-padding-top) var(--paper-padding-right) var(--paper-padding-bottom) var(--paper-padding-left) !important; } .notebook-paper.paper-margin-left { padding: var(--paper-padding-top) var(--paper-padding-right) var(--paper-padding-bottom) var(--paper-padding-left) !important; } .paper-college, .paper-wide-lined, .paper-cream, .paper-blue-paper { background-size: 100% var(--print-line-height) !important; background-position: 0 calc(${topMargin}mm + var(--print-line-offset)) !important; } }`}</style>
-            <style>{`@page { size: ${printPaperSize} ${orientation}; margin: 0; }`}</style>
-            <div className="editor-heading">
-              <button className="back-button" onClick={goHome}>
-                <ArrowLeft size={17} />
-                На головну
-              </button>
-
-              <div className="editor-title">
-                <span className="eyebrow">NOTECRAFT EDITOR</span>
-                <h1>Твій новий конспект</h1>
-                <p>Створи сторінку, якою захочеться милуватися.</p>
-              </div>
-
-              <div className="export-actions">
-                <button className="text-export-button" onClick={downloadText}>
-                  <Download size={16} /> TXT
-                </button>
-                <button className="export-button" onClick={() => window.print()}>
-                  <Download size={17} />
-                  Зберегти PDF
-                </button>
-                <button className="text-export-button" onClick={exportPng}>
-                  <Image size={16} /> PNG
-                </button>
-              </div>
-            </div>
-
-            <div className="editor-layout">
-              <section className="editor-controls">
-                <nav className="editor-settings-nav" aria-label="Розділи налаштувань">
-                  {[['settings-basic', 'Основне'], ['settings-font', 'Почерк'], ['settings-paper', 'Фон'], ['settings-layout', 'Поля'], ['settings-content', 'Вміст'], ['settings-ink', 'Колір']].map(([target, label]) => (
-                    <button key={target} type="button" onClick={() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" })}>{label}</button>
-                  ))}
-                </nav>
-                <div className="control-section" id="settings-basic">
-                  <label>
-                    <Type size={16} />
-                    НАЗВА КОНСПЕКТУ
-                  </label>
-
-                  <input
-                    className="title-input"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Назва конспекту..."
-                  />
-                </div>
-
-                <div className="control-section" id="settings-font">
-                  <label>
-                    <PenTool size={16} />
-                    ШРИФТ І ПОЧЕРК
-                  </label>
-
-                  <div className="font-options">
-                    {handwritingStyles.map((style) => (
-                      <button
-                        key={style.name}
-                        className={`font-option ${font === style.name ? "selected" : ""}`}
-                        onClick={() => setFont(style.name)}
-                      >
-                        <span style={{ fontFamily: style.family }}>
-                          Аа Бб Вв
-                        </span>
-                        <small>{style.label}</small>
-                      </button>
-                    ))}
-                  </div>
-                  <label className="upload-control">
-                    <Upload size={15} /> Додати свій шрифт
-                    <input type="file" accept=".ttf,.otf,.woff,.woff2,font/*" onChange={uploadFont} />
-                  </label>
-                  <small className="control-hint">Підтримуються TTF, OTF і WOFF.</small>
-                </div>
-
-                <div className="control-section" id="settings-paper">
-                  <label><Image size={16} /> ПАПІР І ФОРМАТ</label>
-                  <div className="background-options" aria-label="Готові фони паперу">
-                    {backgroundPresets.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        className={`background-option ${background === preset.src && paperPattern === preset.pattern ? "selected" : ""}`}
-                        onClick={() => {
-                          if (background.startsWith("blob:")) URL.revokeObjectURL(background);
-                          localStorage.removeItem("notecraft-background-upload");
-                          setBackground(preset.src);
-                          setPaperPattern(preset.pattern);
-                        }}
-                        aria-pressed={background === preset.src && paperPattern === preset.pattern}
-                      >
-                        {preset.src ? <img src={preset.src} alt="" /> : <span className={`background-swatch paper-swatch-${preset.pattern}`}>Aa</span>}
-                        <small>{preset.label}</small>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="settings-grid">
-                    <select value={paperPattern} onChange={(e) => setPaperPattern(e.target.value)} aria-label="Розмітка паперу">
-                      <option value="lined">У лінійку</option>
-                      <option value="grid">У клітинку</option>
-                      <option value="dots">У крапку</option>
-                      <option value="plain">Чистий аркуш</option>
-                    </select>
-                    <select value={paperSize} onChange={(e) => setPaperSize(e.target.value)} aria-label="Формат аркуша">
-                      {Object.keys(paperDimensions).map((size) => <option key={size} value={size}>{size === "Postcard" ? "Листівка" : size}</option>)}
-                    </select>
-                    <select value={orientation} onChange={(e) => setOrientation(e.target.value)} aria-label="Орієнтація аркуша">
-                      <option value="portrait">Книжкова</option>
-                      <option value="landscape">Альбомна</option>
-                    </select>
-                  </div>
-                  <label className="upload-control">
-                    <Upload size={15} /> Завантажити власний фон
-                    <input type="file" accept="image/*" onChange={uploadBackground} />
-                  </label>
-                  {background && !backgroundPresets.some((preset) => preset.src === background) && <button className="clear-background" onClick={() => { if (background.startsWith("blob:")) URL.revokeObjectURL(background); localStorage.removeItem("notecraft-background-upload"); setBackground(""); }}>Прибрати власний фон</button>}
-                </div>
-
-                <div className="control-section" id="settings-layout">
-                  <label><Type size={16} /> РОЗМІР І ІНТЕРВАЛ</label>
-                  <div className="range-setting">
-                    <span>Розмір тексту</span><strong>{fontSize} px</strong>
-                    <input type="range" min="14" max="32" value={fontSize} onChange={(e) => { const size = Number(e.target.value); setFontSize(size); setLineHeight((current) => Math.max(current, size + 2)); }} />
-                  </div>
-                  <div className="range-setting">
-                    <span>Міжрядковий інтервал</span><strong>{Math.round(shownPageLineHeight)} px</strong>
-                    <input type="range" min={fontSize + 2} max="50" value={Math.max(lineHeight, fontSize + 2)} onChange={(e) => setLineHeight(Number(e.target.value))} />
-                    <small className="control-hint">На неповній сторінці рядки автоматично розподіляються донизу.</small>
-                  </div>
-                  <div className="range-setting">
-                    <span>Ліве поле</span><strong>{leftMargin} мм</strong>
-                    <input type="range" min="6" max="40" value={leftMargin} onChange={(e) => setLeftMargin(Number(e.target.value))} />
-                  </div>
-                  <div className="range-setting">
-                    <span>Праве поле</span><strong>{rightMargin} мм</strong>
-                    <input type="range" min="6" max="40" value={rightMargin} onChange={(e) => setRightMargin(Number(e.target.value))} />
-                  </div>
-                  <div className="range-setting">
-                    <span>Верхнє поле</span><strong>{topMargin} мм</strong>
-                    <input type="range" min="6" max="40" value={topMargin} onChange={(e) => setTopMargin(Number(e.target.value))} />
-                  </div>
-                  <div className="range-setting">
-                    <span>Нижнє поле</span><strong>{bottomMargin} мм</strong>
-                    <input type="range" min="6" max="40" value={bottomMargin} onChange={(e) => setBottomMargin(Number(e.target.value))} />
-                  </div>
-                </div>
-
-                <div className="control-section" id="settings-content">
-                  <label><AlignLeft size={16} /> ДОДАТИ ВМІСТ</label>
-                  <div className="insert-options">
-                    <button onClick={() => setText((value) => `${value}${value ? "\n" : ""}Заголовок\n`)}>Заголовок</button>
-                    <button onClick={() => setText((value) => `${value}${value ? "\n" : ""}• Пункт списку\n• Наступний пункт`)}>Список</button>
-                    <button onClick={() => setText((value) => `${value}${value ? "\n" : ""}Поняття | Визначення\nТермін 1 | Пояснення\nТермін 2 | Пояснення`)}>Таблиця</button>
-                    <button onClick={() => setText((value) => `${value}${value ? "\n" : ""}Формула: a² + b² = c²`)}>Формула</button>
-                  </div>
-                </div>
-
-                <div className="control-section" id="settings-ink">
-                  <label>
-                    <Palette size={16} />
-                    КОЛІР РУЧКИ
-                  </label>
-
-                  <div className="color-options">
-                    {["#1932aa", "#303030", "#315d50", "#784b69", "#8b5548"].map((color) => (
-                      <button
-                        key={color}
-                        className={`color-option ${ink === color ? "selected" : ""}`}
-                        style={{ background: color }}
-                        onClick={() => setInk(color)}
-                        aria-label={`Колір ${color}`}
-                      />
-                    ))}
-                    <label className="custom-color-option" title="Власний колір чорнила">
-                      <input type="color" value={ink} onChange={(e) => setInk(e.target.value)} aria-label="Власний колір чорнила" />
-                      <span>+</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="control-section">
-                  <label>
-                    <AlignLeft size={16} />
-                    ТЕКСТ КОНСПЕКТУ
-                  </label>
-
-                  <textarea
-                    className="text-input"
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    placeholder={"Встав сюди навчальний матеріал або почни писати...\n\nМожеш додавати заголовки, визначення та списки."}
-                  />
-
-                  <div className="text-stats">
-                    <span>{wordCount} слів</span>
-                    <span>{text.length} символів</span>
-                  </div>
-                  <button className="expand-note-button" type="button" onClick={fillCurrentPage} disabled={!text.trim() || aiLoading}>
-                    <Sparkles size={15} /> {aiLoading ? "Заповнюю сторінку…" : "Заповнити сторінку за допомогою Ollama"}
-                  </button>
-                  {aiError && <small className="expand-note-error">{aiError}</small>}
-                </div>
-              </section>
-
-              <section className="preview-section">
-                <div className="preview-toolbar">
-                  <div>
-                    <span className="eyebrow">LIVE PREVIEW</span>
-                    <h3>Попередній перегляд</h3>
-                  </div>
-                  <span className="preview-status">
-                    <span></span> Оновлюється
-                  </span>
-                </div>
-
-                <div className="notebook-stage">
-                  {pages.map((pageLines, index) => {
-                    const pageHeadingLines = index === 0 ? headingLines : 0;
-                    const pageLineHeight = lineHeightForPage(
-                      pageLines.length,
-                      pageHeadingLines,
-                      (sheetHeight - topMargin - bottomMargin) * previewScale,
-                      lineHeight,
-                      Boolean(text.trim())
-                    );
-                    const pageBackground = pageBackgroundFor(background, index);
-                    const marginOnLeft = pageBackground.side === "left";
-                    const paddingLeftMm = leftMargin + (marginOnLeft ? 12 : 0);
-                    const paddingRightMm = rightMargin + (marginOnLeft ? 0 : background ? 15 : 12);
-                    return (
-                      <div
-                        className={`notebook-paper paper-${paperPattern} paper-margin-${marginOnLeft ? "left" : "right"}${background ? ` photo-background${pageBackground.flip ? " photo-background-flipped" : ""}` : ""}`}
-                        key={index}
-                        style={{
-                          aspectRatio: `${sheetWidth} / ${sheetHeight}`,
-                          padding: `${topMargin * previewScale}px ${paddingRightMm * previewScale}px ${bottomMargin * previewScale}px ${paddingLeftMm * previewScale}px`,
-                          backgroundSize: background ? undefined : paperPattern === "lined" ? `100% ${pageLineHeight}px` : paperPattern === "grid" ? `${pageLineHeight}px ${pageLineHeight}px` : undefined,
-                          backgroundPosition: background ? undefined : `0 ${topMargin * previewScale + (pageHeadingLines + 0.75) * pageLineHeight}px`,
-                          backgroundImage: background ? undefined : paperPattern === "lined" ? `repeating-linear-gradient(to bottom, transparent 0px, transparent ${pageLineHeight - 1}px, #a9d6ee ${pageLineHeight}px)` : undefined,
-                          "--paper-photo": background ? `url("${pageBackground.source}")` : undefined,
-                          "--paper-photo-flip": pageBackground.flip ? -1 : 1,
-                          "--paper-rule": `${pageLineHeight}px`,
-                          "--paper-padding-top": `${topMargin}mm`,
-                          "--paper-padding-left": `${paddingLeftMm}mm`,
-                          "--paper-padding-right": `${paddingRightMm}mm`,
-                          "--paper-padding-bottom": `${bottomMargin}mm`,
-                          "--print-line-offset": `${(pageHeadingLines + 0.75) * pageLineHeight * printScale}px`,
-                          "--print-line-height": `${pageLineHeight * printScale}px`,
-                        }}
-                      >
-                        {!background && <div className="paper-margin" style={{ left: marginOnLeft ? `${12 * previewScale}px` : "auto", right: marginOnLeft ? "auto" : `${12 * previewScale}px` }}></div>}
-
-                        <div className="paper-content">
-                          {index === 0 ? (
-                            <h2 style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize + 3}px`, lineHeight: `${pageLineHeight}px`, marginBottom: 0 }}>
-                              {title || "Мій конспект"}
-                            </h2>
-                          ) : null}
-
-                          <div
-                            className={`handwriting-text ${background ? "photo-paper-text" : ""}`}
-                            style={{ fontFamily: selectedFamily, color: ink, fontSize: `${fontSize}px`, lineHeight: `${pageLineHeight}px` }}
-                          >
-                            {text ? pageLines.map((line, lineIndex) => (
-                              <div
-                                className={`handwriting-line ${index === pages.length - 1 && lineIndex === pageLines.length - 1 ? "last-line" : ""}`}
-                                key={`${index}-${lineIndex}`}
-                              >
-                                {line.trim().split(/\s+/).filter(Boolean).map((word, wordIndex, words) => (
-                                  <span key={`${word}-${wordIndex}`} style={{ marginRight: wordIndex < words.length - 1 && !(index === pages.length - 1 && lineIndex === pageLines.length - 1) ? `${lineWordGap(line, selectedFamily, fontSize, writingWidth)}px` : 0 }}>{word}</span>
-                                ))}
-                              </div>
-                            )) : "Тут з'являтиметься твій текст..."}
-                          </div>
-                        </div>
-
-                        <div className="paper-page-number">{index + 1}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="preview-footer">
-                  <span>{font === "custom" ? customFont : font} · {paperPattern} · {paperSize}</span>
-                  <div className="page-export-controls">
-                    <button aria-label="Попередня сторінка PNG" disabled={shownPage === 0} onClick={() => setPreviewPage(Math.max(0, shownPage - 1))}><ChevronLeft size={16} /></button>
-                    <span>PNG: {shownPage + 1} / {pageCount}</span>
-                    <button aria-label="Наступна сторінка PNG" disabled={shownPage >= pageCount - 1} onClick={() => setPreviewPage(Math.min(pageCount - 1, shownPage + 1))}><ChevronRight size={16} /></button>
-                  </div>
-                  <span>
-                    {pageCount} {pageCount === 1 ? "сторінка" : pageCount < 5 ? "сторінки" : "сторінок"}
-                  </span>
-                </div>
-              </section>
-            </div>
-          </div>
-        )}
+  <HomePage
+    notes={notes}
+    openEditor={createNote}
+    openNote={openNote}
+    deleteNote={deleteNote}
+    saveNote={saveNote}
+    duplicateNote={duplicateNote}
+    renameNote={renameNote}
+    downloadNote={downloadNote}
+    importDocument={importDocument}
+    openTemplate={openTemplate}
+    showAiDialog={showAiDialog}
+    setShowAiDialog={setShowAiDialog}
+    aiTopic={aiTopic}
+    setAiTopic={setAiTopic}
+    aiProvider={aiProvider}
+    saveAiProvider={saveAiProvider}
+    aiModel={aiModel}
+    setAiModel={setAiModel}
+    aiApiKey={aiApiKey}
+    saveAiKey={saveAiKey}
+    aiError={aiError}
+    setAiError={setAiError}
+    aiLoading={aiLoading}
+    generateNotes={generateNotes}
+    />
+       ) : page === "font" ? (
+  <FontCreator
+    glyphs={glyphs}
+    setGlyphs={setGlyphs}
+    onBack={openEditor}
+    onApply={useCreatedFont}
+  />
+) : (
+  <EditorPage
+    headerProps={headerProps}
+    settingsProps={settingsProps}
+    previewProps={previewProps}
+    printProps={printProps}
+  />
+)}
+                            
       </main>
     </div>
   );

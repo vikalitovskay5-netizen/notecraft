@@ -391,8 +391,31 @@
   gap: 17px;
 }
 
+.library-search {
+  max-width: 420px;
+  height: 42px;
+  padding: 0 13px;
+  margin: 0 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #8b9992;
+  background: #fff;
+  border: 1px solid #e5e9e6;
+  border-radius: 10px;
+}
+
+.library-search input { width: 100%; color: #38423f; background: transparent; border: 0; outline: 0; font: inherit; font-size: 12px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.library-empty { grid-column: 1 / -1; padding: 28px; color: #87938d; text-align: center; background: #fff; border: 1px dashed #d8e0dc; border-radius: 12px; font-size: 12px; }
+.library-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 18px; flex-wrap: wrap; }
+.library-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.library-filters button, .library-tools select { padding: 8px 11px; color: #708078; background: #fff; border: 1px solid #e5e9e6; border-radius: 8px; font: inherit; font-size: 10px; cursor: pointer; }
+.library-filters button.selected { color: #496258; background: #e7efea; border-color: #cadbd1; }
+
 .note-card {
   min-width: 0;
+  cursor: pointer;
 }
 
 .note-preview {
@@ -432,6 +455,8 @@
   color: #5d746d;
   margin-bottom: 10px;
 }
+
+.preview-line { height: auto; min-height: 2px; color: #73867d; font-family: 'Marck Script', cursive; font-size: 7px; line-height: 1.25; overflow-wrap: anywhere; }
 
 .preview-line {
   height: 2px;
@@ -495,6 +520,17 @@
   color: #a4aaa6;
   letter-spacing: 2px;
 }
+
+.more-button:hover { color: #b45f54; }
+.note-menu-wrap { position: relative; }
+.note-menu { position: absolute; z-index: 5; top: 30px; right: 0; width: 175px; padding: 5px; display: grid; gap: 2px; background: white; border: 1px solid #e5e9e6; border-radius: 9px; box-shadow: 0 10px 30px #24342e20; }
+.note-menu button { display: flex; align-items: center; gap: 7px; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: #55645c; text-align: left; font: inherit; font-size: 10px; cursor: pointer; }
+.note-menu button:hover { background: #f0f4f1; }
+.note-menu button.danger { color: #a74e48; }
+.theme-dark .library-search, .theme-dark .library-empty { color: #aab9b2; background: #202927; border-color: #39433f; }
+.theme-dark .library-search input { color: #e8efeb; }
+.theme-dark .library-filters button, .theme-dark .library-tools select, .theme-dark .note-menu { color: #c5d0ca; background: #202927; border-color: #39433f; }
+.theme-dark .note-menu button { color: #c5d0ca; }
 
 /* FOOTER */
 
